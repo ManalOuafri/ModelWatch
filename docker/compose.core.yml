@@ -1,0 +1,138 @@
+# Socle ModelWatch (bloc M, T0.5) : PostgreSQL, Kafka (KRaft), Kafka Connect + Debezium, Spark.
+# Versions : D-01 dans tasks.md. Depuis la racine du repo :
+#
+#   docker compose -f docker/compose.core.yml up -d --build
+#   docker compose -f docker/compose.core.yml exec spark-master spark-submit docker/spark/smoke_delta.py
+#
+# Prérequis : .env à la racine (copie de .env.example) avec POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB.
+#
+# Ports sur la machine hôte :
+#   PostgreSQL 5433 · Kafka 29092 · Kafka Connect 8083
+#   Spark master UI 8090 · Spark worker UI 8091 · Spark application UI 4040
+# Dans le réseau Docker `modelwatch` : postgres:5432 · kafka:9092 · connect:8083 · spark://spark-master:7077
+
+name: modelwatch-core
+
+x-spark: &spark
+  build: ./spark
+  image: modelwatch/spark:3.5.10
+  working_dir: /opt/modelwatch
+  volumes:
+    - ..:/opt/modelwatch # le repo : jobs, data/raw/ et lakehouse/ aux mêmes chemins partout
+  environment:
+    PYTHONPATH: /opt/modelwatch
+    LAKEHOUSE_ROOT: /opt/modelwatch/lakehouse # absolu : même chemin pour le driver et les exécuteurs
+    PYSPARK_PYTHON: python3
+    SPARK_NO_DAEMONIZE: "true"
+    SPARK_WORKER_DIR: /tmp/spark-work
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16.16
+    env_file:
+      - path: ../.env
+        required: true
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_wal_senders=10", "-c", "max_replication_slots=10"]
+    ports:
+      - "5433:5432" # 5433 côté hôte : le 5432 peut être pris par un PostgreSQL local
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.9.2
+    environment:
+      # Un seul nœud KRaft, à la fois broker et controller (pas de ZooKeeper).
+      CLUSTER_ID: "bW9kZWx3YXRjaC1rYWZrYQ"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # INTERNAL pour les conteneurs (kafka:9092), EXTERNAL pour la machine hôte (localhost:29092).
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # Un seul broker : facteur de réplication 1 pour les topics internes.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "29092:29092"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+    restart: unless-stopped
+
+  connect:
+    image: quay.io/debezium/connect:2.7.4.Final
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: modelwatch-connect
+      CONFIG_STORAGE_TOPIC: connect_configs
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      STATUS_STORAGE_TOPIC: connect_statuses
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+    ports:
+      - "8083:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8083/connectors > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  spark-master:
+    <<: *spark
+    hostname: spark-master # le driver (spark-submit ici) doit être joignable par les exécuteurs
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8090:8080"
+      - "4040:4040"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/spark-master/7077'"] # le master écoute sur spark-master, pas localhost
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  spark-worker:
+    <<: *spark
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://spark-master:7077",
+              "--cores", "${SPARK_WORKER_CORES:-2}", "--memory", "${SPARK_WORKER_MEMORY:-2g}",
+              "--webui-port", "8081"]
+    ports:
+      - "8091:8081"
+
+volumes:
+  pgdata:
+  kafkadata:
+
+# Réseau partagé avec docker/compose.ops.yml (bloc S) : déclaré par son nom, sans
+# `external`, pour que chacun des deux compose puisse démarrer seul.
+networks:
+  default:
+    name: modelwatch
