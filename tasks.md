@@ -252,7 +252,7 @@ Quand tu commences ou finis une tâche :
 | T1.4 | Bronze batch + Bronze streaming | M | 08/12 | 09/12 | son bloc | ⬜ |
 | T1.5 | Suite Great Expectations à l'entrée de Silver + quarantaine | M | 08/12 | 09/12 | son bloc | ⬜ |
 | T1.6 | Silver batch + streaming (typage, dédup, GE) | M | 09/12 | 09/12 | son bloc | ⬜ |
-| T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ⬜ |
+| T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ✅ |
 | T1.8 | Scoring + MAE/PSI en batch, écrits au format du contrat | H | 09/12 | 09/12 | échantillon | ⬜ |
 | T1.9 | DAG Airflow avec tous les points d'entrée du §2.4 (`echo` si absents) | S | 08/12 | 09/12 | contrat | ⬜ |
 | T1.10 | Publication `gold.*` → `serving.*` + vues avec masquage < 10 | S | 08/12 | 09/12 | tables de test | ⬜ |
@@ -372,10 +372,11 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** Silver alimentée en batch et en streaming, sans doublon, et `check_schema` passe.
 - **Trace :**
 
-#### T1.7 — Baseline + modèle 1 — H — ⬜
+#### T1.7 — Baseline + modèle 1 — H — ✅
 - **Quoi :** baseline = durée médiane par paire de zones ; GBT ou RF ; split temporel (ex. oct.–nov. train, 1re moitié de déc. validation, 2e moitié test) ; suivi MLflow via `MLFLOW_TRACKING_URI` (local d'abord). Démarrer sur les Parquet bruts, puis passer sur l'échantillon dès R1.
 - **Fini quand :** le modèle bat la baseline sur le test, et le run est visible dans MLflow.
-- **Trace :**
+- **Trace :** 2026-12-06 · Hajar · 🔄 · branche `hajar/T1.7-modele1` · `ml/training/features.py` (features D-05, communes entraînement/scoring) + `ml/training/train_regression.py` ; test rapide sur l'échantillon OK.
+  2026-12-06 · Hajar · ✅ · branche `hajar/T1.7-modele1`, commit `T1.7: baseline et modèle 1 GBT` · `train_regression.py --source auto|silver|sample|raw` (auto = silver.trips si elle existe, sinon l'échantillon) ; découpage temporel par jours 70/15/15 ; agrégats de features appris sur le train seulement et sauvegardés avec le modèle (artefact `feature_stats/`) ; GBT MLlib, grille de 2 configurations choisie sur la validation ; enregistré dans le registre `duration_gbt` seulement s'il bat la baseline. **Parquet bruts oct.–déc. 2024** (train 01/10–03/12, validation → 17/12, test → 31/12 ; GBT sur 20 % du train, 1,5 M lignes ; `local[6]`, 2,5 Go, 40 min) : baseline MAE test 5,39 min → **GBT MAE 4,60 min, RMSE 7,26 (−14,7 %)**, profondeur 8 → **`duration_gbt-v1`** (run `a2f33877c5ea456285c418786a7e86e9`). **Échantillon** (train 07–11/10, validation 12/10, test 13/10) : baseline 6,05 → GBT 5,37 (−11,3 %), non enregistré. Features les plus utiles : médiane paire × tranche horaire (0,59), heure (0,10), nombre de trajets de la paire (0,06). MLflow local : `mlruns/` (ignoré par Git), chemins du conteneur (`/opt/modelwatch/mlruns`). À savoir : le worker par défaut (2 cœurs, 2 Go) ne suffit pas pour les 11 M lignes ; avec 4 Go en local, la VM Docker (7,6 Go) a tué le job : lancer les gros volumes en `--master local[6] --driver-memory 2500m`, Kafka et Connect arrêtés. Sur l'échantillon, le week-end n'est jamais vu à l'entraînement (`is_weekend` inutile) : l'évaluation de référence est celle des Parquet bruts.
 
 #### T1.8 — Scoring + monitoring batch — H — ⬜
 - **Quoi :** sur l'échantillon, produire `gold.predictions` et `gold.monitoring_hourly` (MAE, RMSE, PSI, couverture) en batch, au format du contrat. Le passage au streaming se fait en T2.4.
@@ -616,3 +617,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Manal · R1 · ✅ · manal/T1.2-echantillon · rendez-vous Échantillon atteint en avance (prévu le 08/12)
 - 2026-12-06 · Hajar · T0.6 · 🔄 · — · début de l'exploration 2024 et du choix des features (branche `hajar/T0.6-exploration`)
 - 2026-12-06 · Hajar · T0.6 · ✅ · hajar/T0.6-exploration · D-05 rempli (features connues au départ, `trip_distance` exclue) ; **M : `montant_negatif` confirmée**, 2 règles GE proposées (`vitesse_aberrante`, `trajet_immobile`) ; baseline paire de zones : MAE 5,66 min sur déc. 2024
+- 2026-12-06 · Hajar · T1.7 · 🔄 · — · début de la baseline et du modèle 1 (branche `hajar/T1.7-modele1`)
+- 2026-12-06 · Hajar · T1.7 · ✅ · hajar/T1.7-modele1 · `duration_gbt-v1` dans le registre MLflow local : MAE test 4,60 min contre 5,39 pour la baseline par paire de zones (−14,7 %, déc. 2024) ; aussi entraîné sur l'échantillon (−11,3 %)
