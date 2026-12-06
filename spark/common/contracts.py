@@ -47,6 +47,12 @@ ZONE_MIN = 1
 ZONE_MAX = 265
 ALL_ZONES = 0
 
+#: trip_id = sha256(concat_ws(TRIP_ID_SEPARATOR, sel, coalesce(vendor_id, ""),
+#:     pickup_ts, dropoff_ts, pu_zone_id, do_zone_id)) en hexadécimal, timestamps
+#:     formatés avec TRIP_ID_TS_FORMAT. Calculé uniquement par spark/common.
+TRIP_ID_SEPARATOR = "|"
+TRIP_ID_TS_FORMAT = "yyyy-MM-dd HH:mm:ss"
+
 #: Valeurs autorisées de la colonne technique `_source`.
 SOURCES = ("batch", "stream")
 
@@ -82,7 +88,7 @@ SILVER_TRIPS = StructType(
 # ne modifie pas l'autre par accident).
 GOLD_TRIPS = StructType(list(SILVER_TRIPS.fields))
 
-# Nullabilité non précisée au §2.2 : proposition (question ouverte en PR T0.2).
+# Textes nullables : le référentiel TLC contient « Unknown » / « N/A » (zones 264-265).
 DIM_ZONES = StructType(
     [
         StructField("zone_id", IntegerType(), False),
@@ -118,12 +124,11 @@ GOLD_MONITORING_HOURLY = StructType(
         StructField("rmse", DoubleType(), True),
         StructField("psi", DoubleType(), True),
         StructField("risk_score", DoubleType(), True),
-        StructField("alert", BooleanType(), False),
+        StructField("alert", BooleanType(), False),  # false si mae est null
     ]
 )
 
-# Nullabilité non précisée au §2.3 : métriques nullables (null selon le type
-# de modèle), le reste obligatoire. Question ouverte en PR T0.2.
+# Métriques nullables (null selon le type de modèle), le reste obligatoire.
 GOLD_MODEL_VERSIONS = StructType(
     [
         StructField("model_version", StringType(), False),
@@ -161,7 +166,6 @@ TABLES: dict[str, TableContract] = {
     for c in (
         TableContract("silver.trips", "silver", "trips", SILVER_TRIPS, "M", ("pickup_date",)),
         TableContract("gold.trips", "gold", "trips", GOLD_TRIPS, "M", ("pickup_date",)),
-        # Chemin non précisé au §2.2 : `lakehouse/dim/zones` (question ouverte).
         TableContract("dim.zones", "dim", "zones", DIM_ZONES, "M"),
         TableContract("gold.predictions", "gold", "predictions", GOLD_PREDICTIONS, "H"),
         TableContract(
