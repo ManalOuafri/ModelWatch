@@ -26,4 +26,4 @@ docs/                   architecture, rapport, soutenance
 
 ## Lancement
 
-À compléter (T4.4).
+À compléter (T4.6).
