@@ -8,8 +8,8 @@ format Bronze attendu ici :
   - `_source` (« batch » ou « stream ») et `_ingestion_ts` (arrivée dans Bronze).
 Les autres colonnes (montants, cbd_congestion_fee, ...) sont ignorées.
 
-La déduplication sur trip_id n'est pas faite ici : elle dépend du job (watermark en
-streaming) et appartient à T1.6.
+La déduplication n'est pas faite par `to_silver` : en batch, `deduplicate` (ci-dessous) ;
+en streaming, elle demande un watermark propre au job (T1.6).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from datetime import date
 from functools import reduce
 from operator import and_
 
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import DataType, DoubleType, IntegerType, TimestampType
 
@@ -192,3 +192,23 @@ def to_silver(bronze: DataFrame, salt: str, period: Period) -> tuple[DataFrame, 
         .select(*SILVER_TRIPS.fieldNames())
     )
     return check_schema(silver, "silver.trips"), rejected
+
+
+# ---------------------------------------------------------------------------
+# 6. Déduplication batch sur trip_id
+# ---------------------------------------------------------------------------
+
+
+def deduplicate(silver: DataFrame) -> DataFrame:
+    """Batch : garde une ligne par trip_id, toujours la même (relancer donne le même résultat).
+
+    Ordre de choix : la plus ancienne `_ingestion_ts`, puis les autres colonnes du
+    contrat. Les doublons restants après `montant_negatif` ne diffèrent presque
+    jamais sur les colonnes de Silver (T1.1). En streaming : dropDuplicatesWithinWatermark (T1.6).
+    """
+    if silver.isStreaming:
+        raise ValueError("deduplicate est pour le batch ; en streaming, utiliser un watermark (T1.6)")
+    others = [c for c in SILVER_TRIPS.fieldNames() if c not in ("trip_id", "_ingestion_ts")]
+    order = [F.col("_ingestion_ts").asc_nulls_last(), *[F.col(c).asc_nulls_last() for c in others]]
+    rank = F.row_number().over(Window.partitionBy("trip_id").orderBy(*order))
+    return silver.withColumn("_rank", rank).filter(F.col("_rank") == 1).drop("_rank")
