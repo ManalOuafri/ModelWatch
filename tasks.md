@@ -234,7 +234,7 @@ Quand tu commences ou finis une tâche :
 | T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | 🔄 en relecture par H et S |
 | T0.3 | Script de téléchargement des données TLC + zones | M | 06/12 | 07/12 | — | ✅ |
 | T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ✅ |
-| T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ⬜ |
+| T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ✅ |
 | T0.6 | Exploration des données 2024 + choix des features (D-05) | H | 07/12 | 08/12 | Parquet bruts | ⬜ |
 | T0.7 | `docker/compose.ops.yml` : Airflow, MLflow, Superset, Grafana | S | 07/12 | 08/12 | D-01 | ⬜ |
 | T0.8 | Générateur de tables de test `gold.*` à partir du contrat | S | 07/12 | 08/12 | contrat | ⬜ |
@@ -310,10 +310,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** D-01 rempli, aucune image `latest`.
 - **Trace :** 2026-12-06 · Manal · ✅ · branche `manal/T0.4-versions`, commit `T0.4: versions figées de la stack` · D-01 rempli (tableau « Versions figées », §8) + `requirements.txt` à la racine. Chaque tag d'image et chaque jar vérifiés sur Docker Hub, quay.io, ghcr.io et Maven Central. Environnement Python testé : résolution sans conflit (numpy 2.4.6, pandas 2.3.3, pyarrow 19.0.1), écriture/lecture Delta, GBT MLlib + `toPandas`, validation GX d'un DataFrame Spark, 11 tests de T0.2 verts. À savoir : MLflow figé en 2.22.4 car 2.22.5 n'a pas d'image Docker ; Debezium pris sur quay.io (Docker Hub arrêté à 2.7.3) ; l'image Spark est sans doute en Python 3.10 (Ubuntu 22.04), à vérifier en T0.5 ; derrière un antivirus/proxy qui intercepte le HTTPS, Java ne peut pas télécharger les jars Maven : lancer avec `SPARK_SUBMIT_OPTS="-Djavax.net.ssl.trustStoreType=Windows-ROOT"` (Windows).
 
-#### T0.5 — Compose socle — M — ⬜
+#### T0.5 — Compose socle — M — ✅
 - **Quoi :** `docker/compose.core.yml` avec PostgreSQL (`wal_level=logical`), Kafka (KRaft), Kafka Connect avec le plugin Debezium, Spark (+ jars Delta et Kafka), volume `lakehouse/`, réseau Docker nommé `modelwatch` (partagé avec `compose.ops.yml`).
 - **Fini quand :** `docker compose -f docker/compose.core.yml up -d` démarre et un `spark-submit` de test écrit puis relit une table Delta.
-- **Trace :**
+- **Trace :** 2026-12-06 · Manal · ✅ · branche `manal/T0.5-compose`, commit `T0.5: compose socle` · projet compose `modelwatch-core` : `postgres`, `kafka`, `connect`, `spark-master` + 1 `spark-worker` (2 cœurs, 2 Go, réglables par `SPARK_WORKER_CORES` / `SPARK_WORKER_MEMORY`). Image `modelwatch/spark:3.5.10` construite par `docker/spark/Dockerfile` : jars Delta/Kafka/JDBC vérifiés par sha256, `delta-spark`, GX et MLflow (D-01), `spark-defaults.conf` (cluster, Delta, fuseau `America/New_York`). Le repo est monté dans `/opt/modelwatch` (master et worker), `PYTHONPATH=/opt/modelwatch`, `LAKEHOUSE_ROOT=/opt/modelwatch/lakehouse`. Tests : `docker/spark/smoke_delta.py` écrit puis relit une table Delta sur le cluster (2 lancements, versions 0 → 1, contenu identique, exécuteurs sur le worker) ; `wal_level=logical` ; message produit/consommé sur Kafka ; plugin `PostgresConnector 2.7.4.Final` chargé ; un 2e projet compose rejoint le réseau `modelwatch` et joint `kafka`, `postgres`, `spark-master`. Ports hôte : PostgreSQL **5433**, Kafka 29092, Connect 8083, Spark UI 8090 (master) / 8091 (worker) / 4040 (application). À savoir : `.env` obligatoire (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`) ; image Spark lourde (~3 Go, à cause de MLflow et GX) ; **pour S (T1.9)** : lancer un job = `docker exec modelwatch-core-spark-master-1 spark-submit <script>` (socket Docker à monter dans Airflow), Spark n'est pas à installer dans Airflow (Python 3.11 ≠ 3.10) ; `compose.ops.yml` doit déclarer `networks: default: name: modelwatch`.
 
 #### T0.6 — Exploration et features — H — ⬜
 - **Quoi :** notebook ou script dans `ml/training/` sur un échantillon des Parquet 2024 : distribution des durées, valeurs aberrantes, choix des features (connues au départ du trajet uniquement), règles de nettoyage proposées pour Silver.
@@ -537,11 +537,12 @@ Quand tu commences ou finis une tâche :
 
 | Composant | Version | Image Docker / paquet |
 |---|---|---|
-| Python | 3.11 | venv local (`requirements.txt`), Airflow |
+| Python | 3.11 · 3.10 dans l'image Spark | venv local (`requirements.txt`), Airflow · l'image Spark (Ubuntu 22.04) fournit 3.10.12 : les jobs Spark tournent entièrement dans le conteneur (T0.5) |
 | Java | 17 | image Spark ; en local, 17 (21 fonctionne aussi) |
 | Spark | 3.5.10 (Scala 2.12) | `apache/spark:3.5.10-scala2.12-java17-python3-ubuntu` · `pyspark==3.5.10` |
 | Delta Lake | 3.3.3 | `delta-spark==3.3.3` · jar `io.delta:delta-spark_2.12:3.3.3` |
-| Spark ↔ Kafka | 3.5.10 | jar `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.10` |
+| Spark ↔ Kafka | 3.5.10 | jar `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.10` (+ `spark-token-provider-kafka-0-10_2.12:3.5.10`, `kafka-clients:3.4.1`, `commons-pool2:2.11.1`) |
+| JDBC PostgreSQL | 42.7.15 | jar `org.postgresql:postgresql:42.7.15` (dans l'image Spark) |
 | Kafka (KRaft) | 3.9.2 | `apache/kafka:3.9.2` |
 | Debezium (Kafka Connect) | 2.7.4.Final | `quay.io/debezium/connect:2.7.4.Final` |
 | PostgreSQL | 16.16 | `postgres:16.16` |
@@ -594,3 +595,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Manal · T0.3 · 🔄 · — · début du script de téléchargement (branche `manal/T0.3-telechargement`)
 - 2026-12-06 · Manal · T0.3 · ✅ · manal/T0.3-telechargement · `scripts/download_data.sh` idempotent, testé ; `.gitattributes` ajouté à la racine (`*.sh` en LF) : concerne aussi les scripts de H et S ; Airflow (S) doit avoir `bash` + `curl`
 - 2026-12-06 · Manal · T0.4 · ✅ · manal/T0.4-versions · D-01 tranché (Spark 3.5.10, Delta 3.3.3, Kafka 3.9.2, Debezium 2.7.4, Postgres 16.16, Airflow 2.11.2, MLflow 2.22.4, GX 1.25.0, Superset 4.1.4, Grafana 12.4.16) ; `requirements.txt` commun à la racine : H et S l'utilisent pour leur venv et reprennent les tags d'images dans leurs compose
+- 2026-12-06 · Manal · T0.5 · ✅ · manal/T0.5-compose · socle Docker (Postgres, Kafka KRaft, Connect + Debezium, Spark master + worker) testé, `spark-submit` Delta OK ; S : réseau `modelwatch` à déclarer par son nom dans `compose.ops.yml`, jobs Spark lancés par `docker exec` dans `spark-master`
+- 2026-12-06 · Manal · D-01 · ✅ · manal/T0.5-compose · ajouts découverts en T0.5 : JDBC PostgreSQL 42.7.15 (+ dépendances du connecteur Kafka), Python 3.10.12 dans l'image Spark
