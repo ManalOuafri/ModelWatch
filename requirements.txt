@@ -1,0 +1,11 @@
+# Environnement Python commun aux trois blocs (versions figées, D-01 dans tasks.md).
+# Python 3.11, Java 17. Depuis la racine du repo :
+#   uv venv --python 3.11 .venv
+#   uv pip install --python .venv -r requirements.txt
+# Toute modification de version passe par D-01 et une ligne dans le Journal.
+
+pyspark==3.5.10
+delta-spark==3.3.3
+great-expectations[spark]==1.25.0
+mlflow==2.22.4
+pytest==9.2.0

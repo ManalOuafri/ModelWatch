@@ -233,7 +233,7 @@ Quand tu commences ou finis une tâche :
 | T0.1 | Créer le repo, inviter H et S, protéger `main` | M | 06/12 | 06/12 | — | ✅ |
 | T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | 🔄 en relecture par H et S |
 | T0.3 | Script de téléchargement des données TLC + zones | M | 06/12 | 07/12 | — | ✅ |
-| T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ⬜ |
+| T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ✅ |
 | T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ⬜ |
 | T0.6 | Exploration des données 2024 + choix des features (D-05) | H | 07/12 | 08/12 | Parquet bruts | ⬜ |
 | T0.7 | `docker/compose.ops.yml` : Airflow, MLflow, Superset, Grafana | S | 07/12 | 08/12 | D-01 | ⬜ |
@@ -305,10 +305,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** le script est idempotent et `data/` est ignoré par Git.
 - **Trace :** 2026-12-06 · Manal · ✅ · branche `manal/T0.3-telechargement`, commit `T0.3: script de téléchargement des données` · 6 fichiers depuis le CDN officiel TLC (~306 Mo, ~2 min 20) ; 2e lancement : rien retéléchargé (~4 s) ; `--force` pour tout retélécharger ; écriture en `.part` puis renommage, contrôle `PAR1` des Parquet et des 265 zones du CSV, sha256 affichés. Générateur de secours inutile (tous les fichiers accessibles). `.gitattributes` ajouté (`*.sh` en LF pour les conteneurs Linux). À savoir : le conteneur Airflow (S) doit avoir `bash` et `curl` ; test en conteneur Linux à refaire en T0.5 ; les Parquet 2025 ont une colonne en plus (`cbd_congestion_fee`), à gérer en Bronze (T1.4).
 
-#### T0.4 — Versions figées — M — ⬜
+#### T0.4 — Versions figées — M — ✅
 - **Quoi :** remplir D-01 (§8). H et S utilisent les mêmes versions dans leurs fichiers.
 - **Fini quand :** D-01 rempli, aucune image `latest`.
-- **Trace :**
+- **Trace :** 2026-12-06 · Manal · ✅ · branche `manal/T0.4-versions`, commit `T0.4: versions figées de la stack` · D-01 rempli (tableau « Versions figées », §8) + `requirements.txt` à la racine. Chaque tag d'image et chaque jar vérifiés sur Docker Hub, quay.io, ghcr.io et Maven Central. Environnement Python testé : résolution sans conflit (numpy 2.4.6, pandas 2.3.3, pyarrow 19.0.1), écriture/lecture Delta, GBT MLlib + `toPandas`, validation GX d'un DataFrame Spark, 11 tests de T0.2 verts. À savoir : MLflow figé en 2.22.4 car 2.22.5 n'a pas d'image Docker ; Debezium pris sur quay.io (Docker Hub arrêté à 2.7.3) ; l'image Spark est sans doute en Python 3.10 (Ubuntu 22.04), à vérifier en T0.5 ; derrière un antivirus/proxy qui intercepte le HTTPS, Java ne peut pas télécharger les jars Maven : lancer avec `SPARK_SUBMIT_OPTS="-Djavax.net.ssl.trustStoreType=Windows-ROOT"` (Windows).
 
 #### T0.5 — Compose socle — M — ⬜
 - **Quoi :** `docker/compose.core.yml` avec PostgreSQL (`wal_level=logical`), Kafka (KRaft), Kafka Connect avec le plugin Debezium, Spark (+ jars Delta et Kafka), volume `lakehouse/`, réseau Docker nommé `modelwatch` (partagé avec `compose.ops.yml`).
@@ -522,7 +522,7 @@ Quand tu commences ou finis une tâche :
 | ID | Sujet | Décision | Qui / quand | Statut |
 |---|---|---|---|---|
 | D-00 | Répartition | Trois blocs indépendants reliés par un contrat de tables (§1–2), au lieu des rôles de la fiche de proposition | Manal, 06/12 | ✅ |
-| D-01 | Versions de la stack | Spark 3.5.x + delta-spark compatible, Kafka (KRaft), Debezium 2.x, PostgreSQL 16, Airflow 2.x, MLflow 2.x, Superset, Grafana, GE — **à figer en T0.4, aucune image `latest`** | | ⬜ à trancher |
+| D-01 | Versions de la stack | Branches éprouvées Spark 3.5 / Airflow 2 / MLflow 2 plutôt que Spark 4 / Airflow 3 / MLflow 3 (moins de risque d'API à 7 jours de la livraison) ; GX 1.x (0.18 n'est plus développé). Versions exactes : tableau « Versions figées » ci-dessous et `requirements.txt`. **Aucune image `latest`** | Manal, 06/12 | ✅ |
 | D-02 | Charge en local | Rejeu échantillonné (ex. 10–20 % des trajets 2025) et débit limité ; services ops lancés seulement quand on en a besoin | | ⬜ à trancher |
 | D-03 | Modèle 2 : peu de positifs en 2024 | Fenêtre 1 h **par zone**. Options pour les positifs : entraîner sur une partie de 2025 (avec un test postérieur), baisser le seuil, pondérer les classes | | ⬜ à trancher |
 | D-04 | Outil de catalogue | Proposition : catalogue YAML versionné (`governance/catalog.yml`) généré à partir du contrat + page HTML ; OpenMetadata/DataHub trop lourds en local | | ⬜ à trancher |
@@ -530,6 +530,26 @@ Quand tu commences ou finis une tâche :
 | D-06 | Seuil métier de MAE | (fixé par H en T3.3, ex. MAE de test × 1,3) | | ⬜ |
 | D-07 | Jobs streaming | Les jobs continus (rejeu, Bronze/Silver streaming, scoring) tournent comme services Docker ; Airflow orchestre les étapes batch | | ⬜ à valider |
 | D-08 | Pull requests | Pas de PR : chaque tâche est fusionnée dans `main` en local puis poussée. Les changements de contrat sont validés par les consommatrices (message ou appel) avant le push et notés dans le Journal. `main` reste protégée contre le force push et la suppression | Manal, 06/12 | ✅ |
+
+#### Versions figées (D-01)
+
+> Utilisées telles quelles dans `requirements.txt`, `docker/compose.core.yml` (M) et `docker/compose.ops.yml` (S). Un changement = une ligne dans le Journal.
+
+| Composant | Version | Image Docker / paquet |
+|---|---|---|
+| Python | 3.11 | venv local (`requirements.txt`), Airflow |
+| Java | 17 | image Spark ; en local, 17 (21 fonctionne aussi) |
+| Spark | 3.5.10 (Scala 2.12) | `apache/spark:3.5.10-scala2.12-java17-python3-ubuntu` · `pyspark==3.5.10` |
+| Delta Lake | 3.3.3 | `delta-spark==3.3.3` · jar `io.delta:delta-spark_2.12:3.3.3` |
+| Spark ↔ Kafka | 3.5.10 | jar `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.10` |
+| Kafka (KRaft) | 3.9.2 | `apache/kafka:3.9.2` |
+| Debezium (Kafka Connect) | 2.7.4.Final | `quay.io/debezium/connect:2.7.4.Final` |
+| PostgreSQL | 16.16 | `postgres:16.16` |
+| Airflow | 2.11.2 | `apache/airflow:2.11.2-python3.11` |
+| MLflow | 2.22.4 | `ghcr.io/mlflow/mlflow:v2.22.4` · `mlflow==2.22.4` (client = serveur) |
+| Great Expectations | 1.25.0 | `great-expectations[spark]==1.25.0` |
+| Superset | 4.1.4 | `apache/superset:4.1.4` |
+| Grafana | 12.4.16 | `grafana/grafana:12.4.16` |
 
 ---
 
@@ -573,3 +593,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Manal · D-08 · ✅ · — · pas de pull request : fusion locale dans `main` puis push ; contrat validé par message avant push (§1, §2, §4 mis à jour)
 - 2026-12-06 · Manal · T0.3 · 🔄 · — · début du script de téléchargement (branche `manal/T0.3-telechargement`)
 - 2026-12-06 · Manal · T0.3 · ✅ · manal/T0.3-telechargement · `scripts/download_data.sh` idempotent, testé ; `.gitattributes` ajouté à la racine (`*.sh` en LF) : concerne aussi les scripts de H et S ; Airflow (S) doit avoir `bash` + `curl`
+- 2026-12-06 · Manal · T0.4 · ✅ · manal/T0.4-versions · D-01 tranché (Spark 3.5.10, Delta 3.3.3, Kafka 3.9.2, Debezium 2.7.4, Postgres 16.16, Airflow 2.11.2, MLflow 2.22.4, GX 1.25.0, Superset 4.1.4, Grafana 12.4.16) ; `requirements.txt` commun à la racine : H et S l'utilisent pour leur venv et reprennent les tags d'images dans leurs compose
