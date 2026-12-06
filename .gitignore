@@ -1,0 +1,28 @@
+# Données et lakehouse
+data/*
+!data/.gitkeep
+lakehouse/
+checkpoints/
+
+# Secrets
+.env
+*.salt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Outils
+mlruns/
+mlartifacts/
+airflow/logs/
+quality/great_expectations/uncommitted/
+.DS_Store
+.idea/
+.vscode/
+
+# Instructions Claude Code personnelles (non partagées)
+CLAUDE.md

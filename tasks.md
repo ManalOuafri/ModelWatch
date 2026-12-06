@@ -1,0 +1,558 @@
+# ModelWatch — tasks.md
+
+> Fichier de pilotage du projet : contexte, exigences, répartition, contrat des tables, avancement et traçabilité.
+> **Règle d'or : une tâche n'est pas finie tant que sa trace n'est pas écrite ici** (statut + ligne dans le Journal).
+
+---
+
+## 0. Résumé du projet
+
+**Sujet.** Une compagnie de taxis prédit la durée des trajets avec un modèle ML. Quand le trafic change, l'erreur monte sans que personne ne s'en rende compte. ModelWatch mesure en continu l'erreur et la dérive des données, et alerte le responsable MLOps avant que l'erreur dépasse un seuil métier. Il peut alors maintenir, examiner ou réentraîner le modèle.
+
+**Cours.** Processus Décisionnel BigData, EMSI S9.
+**Livraison finale : dimanche 13/12/2026.**
+
+**Données.**
+| Source | Contenu | Volume | Accès | Rôle |
+|---|---|---|---|---|
+| NYC TLC Yellow Taxi oct.–déc. 2024 | trajets réels | ~9–11 M lignes | fichiers Parquet | chemin **batch** (historique, entraînement, référence de dérive) |
+| NYC TLC Yellow Taxi janv.–fév. 2025 | trajets rejoués dans l'ordre chronologique | ~6 M lignes | PostgreSQL → Debezium → Kafka | chemin **temps réel** (CDC) |
+| Référentiel des zones TLC | 265 zones | 265 lignes | CSV | dimension |
+| Logs de prédiction | prédiction, durée réelle, version du modèle | 1 ligne / trajet scoré | produits par le pipeline | base du monitoring |
+
+Dérive réelle attendue : **péage de congestion de Manhattan à partir du 05/01/2025**.
+
+**Architecture.** Lambda organisée en médaillon (Bronze → Silver → Gold) sur Delta Lake.
+- Batch : Parquet 2024 → Spark → Bronze → Silver → Gold
+- Speed : PostgreSQL → Debezium → Kafka → Spark Structured Streaming → Bronze → Silver → Gold
+- Réconciliation dans Gold : identifiant stable (hachage salé), frontière au 01/01/2025, `MERGE` Delta idempotent (rejouer un événement ne double pas les KPI).
+- Consommation : cube Spark SQL, MLlib + MLflow, agrégats Gold publiés dans PostgreSQL → Superset (métier) et Grafana (temps réel).
+- Orchestration : DAG Airflow (import batch, contrôles GE, entraînement, monitoring, publication). Les jobs streaming tournent en continu, hors DAG (voir D-07).
+
+**Modèles (Spark MLlib).**
+1. **Régression** (GBT ou Random Forest), une ligne = un trajet. Features connues au départ : heure, jour, zones départ/arrivée, passagers, agrégats par zone. Cible : durée en minutes. Évaluation : MAE et RMSE, comparées à une baseline par paire de zones.
+2. **Classification** (Logistic Regression), une ligne = une fenêtre d'1 h par zone (voir D-03). Features : MAE récente, PSI, volume, valeurs manquantes. Cible : MAE > seuil l'heure suivante (0/1). Évaluation : rappel, précision, F1, PR-AUC, comparés à une règle de seuil.
+- Découpage train/validation/test dans le temps, sans fuite d'information future. Tout est suivi dans MLflow.
+
+**KPI → décision.**
+| KPI | Décision |
+|---|---|
+| MAE/RMSE par version, zone, heure | promouvoir une version |
+| Dérive PSI | examiner un changement de trafic |
+| Risque de dégradation (modèle 2) | planifier un réentraînement |
+| Erreur au-delà du seuil | suspendre le modèle |
+
+**RGPD.** Localisation limitée aux 265 zones ; dashboards sur des agrégats, avec les cellules de moins de 10 trajets masquées ; identifiant de trajet = hachage salé, sel hors Git ; rôles séparés (ingestion / analyste / lecture) sur PostgreSQL, Superset et Grafana ; secrets dans `.env` non versionné ; catalogue (propriétaire, source, règles qualité, lignage) ; conservation Bronze 90 jours ; finalité et droits documentés.
+
+---
+
+## 1. Répartition : principe
+
+On découpe le projet en **trois blocs indépendants**. Chaque bloc a **une seule responsable**, qui le construit seule de bout en bout. Les blocs ne communiquent que par des **tables dont le schéma est fixé à l'avance** (le contrat, §2).
+
+| Initiales | Membre | Bloc | Produit (tables, jobs) | Consomme |
+|---|---|---|---|---|
+| **M** | OUAFRI Manal | **Données** : infra socle, ingestion batch + CDC, Bronze, Silver, Great Expectations, réconciliation Gold | `silver.trips`, `gold.trips`, échantillon `sample/silver_trips` | données TLC |
+| **H** | BENHIMA Hajar | **ML et monitoring** : features, modèles 1 et 2, scoring, MAE/PSI, MLflow, cube Spark SQL | `gold.predictions`, `gold.monitoring_hourly`, `gold.model_versions`, vues du cube | `silver.trips` (contrat) |
+| **S** | CHAIR Salma | **Plateforme et restitution** : services ops, Airflow, publication vers PostgreSQL, Superset, Grafana, sécurité, catalogue, RGPD | schéma `serving.*`, DAG, dashboards, catalogue | tables `gold.*` (contrat) + entrypoints (§2.4) |
+
+### Pourquoi personne n'attend personne
+1. **Le contrat est écrit le premier jour (T0.2)**, en code (`spark/common/contracts.py`) et dans ce fichier (§2). C'est la seule étape commune, et c'est une relecture, pas une attente.
+2. **Chacune développe sur des données au format du contrat** avant que les vraies existent :
+   - H travaille sur les Parquet bruts, puis sur l'échantillon Silver fourni par M dès le 08/12 ;
+   - S génère elle-même de fausses tables `gold.*` à partir de `contracts.py` (T0.8).
+3. **On branche le réel à des rendez-vous fixes** (§3). Si la productrice est en retard, la consommatrice continue sur ses données de test : elle n'est jamais bloquée.
+
+### Pourquoi on n'aura pas de problèmes à l'intégration
+- **Une seule source de vérité pour les schémas** : `spark/common/contracts.py`. Tout job qui lit ou écrit une table du contrat importe son schéma depuis ce fichier, et les données de test en sont générées automatiquement.
+- **Un changement de contrat = une PR relue par les consommatrices** + une ligne dans le Journal. On ne renomme jamais une colonne en silence.
+- **Les conventions sont communes** (§2.1) : fuseau horaire, unités, chemins, noms.
+- **Chaque job a un point d'entrée standard** (§2.4), donc S peut écrire le DAG sans connaître le code des autres.
+- **Chaque consommatrice vérifie ses entrées** : au début de chaque job, un contrôle de schéma contre `contracts.py` échoue clairement si la table ne respecte pas le contrat.
+
+---
+
+## 2. Contrat entre les blocs
+
+> Valable à partir de la validation de T0.2. Toute modification passe par une PR relue par les consommatrices de la table.
+
+### 2.1 Conventions communes
+- **Fuseau horaire :** les dates TLC sont en heure locale de New York sans fuseau. On garde l'heure locale et on fixe partout `spark.sql.session.timeZone = America/New_York`.
+- **Unités :** durées en **minutes** (`double`), distances en **miles**, montants en **USD**.
+- **Zones :** `int` de 1 à 265, identifiants TLC. `0` = toutes zones confondues dans les agrégats.
+- **Identifiant :** `trip_id` = `sha256(sel + vendor_id + pickup_ts + dropoff_ts + pu_zone_id + do_zone_id)` en hexadécimal. Calculé **uniquement** par `spark/common`.
+- **Chemins Delta :** `lakehouse/<couche>/<table>` (ex. `lakehouse/silver/trips`). Échantillons : `lakehouse/sample/<table>`.
+- **Version de modèle :** `<nom>-v<n>` (ex. `duration_gbt-v1`), identique à la version du registre MLflow.
+- **MLflow :** l'adresse vient de la variable `MLFLOW_TRACKING_URI`. En attendant le serveur de S, H utilise un dossier local `mlruns/` ; ensuite il suffit de changer la variable.
+- **Noms :** `snake_case` partout. Colonnes techniques préfixées par `_` (`_ingestion_ts`, `_source`).
+
+### 2.2 Tables produites par M (Données)
+
+**`silver.trips`** — partitionnée par `pickup_date`
+| Colonne | Type | Null ? | Description |
+|---|---|---|---|
+| trip_id | string | non | hachage salé (§2.1) |
+| vendor_id | int | oui | |
+| pickup_ts | timestamp | non | heure locale NY |
+| dropoff_ts | timestamp | non | heure locale NY |
+| pickup_date | date | non | partition |
+| pu_zone_id | int | non | 1–265 |
+| do_zone_id | int | non | 1–265 |
+| passenger_count | int | oui | |
+| trip_distance_mi | double | non | ≥ 0 |
+| duration_min | double | non | entre 1 et 180 après contrôle GE |
+| _source | string | non | `batch` ou `stream` |
+| _ingestion_ts | timestamp | non | heure d'arrivée dans Bronze |
+
+**`gold.trips`** — même schéma que `silver.trips`, réconcilié batch + speed par `MERGE` sur `trip_id` (frontière au 01/01/2025).
+
+**`dim.zones`** — `zone_id int, borough string, zone string, service_zone string`.
+
+### 2.3 Tables produites par H (ML et monitoring)
+
+**`gold.predictions`**
+| Colonne | Type | Null ? | Description |
+|---|---|---|---|
+| trip_id | string | non | |
+| model_version | string | non | ex. `duration_gbt-v1` |
+| pickup_ts | timestamp | non | |
+| pu_zone_id | int | non | |
+| do_zone_id | int | non | |
+| predicted_min | double | non | |
+| actual_min | double | oui | null tant que le trajet n'est pas terminé |
+| abs_error_min | double | oui | \|predicted − actual\| |
+| scored_ts | timestamp | non | |
+
+**`gold.monitoring_hourly`** — une ligne par heure × zone × version
+| Colonne | Type | Null ? | Description |
+|---|---|---|---|
+| window_start | timestamp | non | début de l'heure |
+| pu_zone_id | int | non | `0` = toutes zones |
+| model_version | string | non | |
+| n_trips | long | non | trajets scorés |
+| n_with_actual | long | non | trajets dont la durée réelle est connue |
+| coverage | double | non | `n_with_actual / n_trips` |
+| mae | double | oui | null si `n_with_actual = 0` |
+| rmse | double | oui | |
+| psi | double | oui | dérive par rapport à la référence 2024 |
+| risk_score | double | oui | probabilité du modèle 2 |
+| alert | boolean | non | `mae > seuil` (D-06) |
+
+**`gold.model_versions`**
+| Colonne | Type | Description |
+|---|---|---|
+| model_version | string | |
+| model_type | string | `regression` ou `classification` |
+| trained_at | timestamp | |
+| train_period | string | ex. `2024-10-01/2024-11-30` |
+| mae_test, rmse_test | double | null pour la classification |
+| f1_test, pr_auc_test | double | null pour la régression |
+| status | string | `candidate`, `production`, `retired` |
+
+### 2.4 Points d'entrée des jobs (utilisés par le DAG de S)
+
+Règles : chaque job est un script lancé par `spark-submit` ou `python`, **idempotent** (relancer ne double rien), qui se termine avec un code ≠ 0 en cas d'erreur et écrit ses logs sur la sortie standard. Tant qu'un script n'existe pas, la tâche du DAG fait un simple `echo`.
+
+| Étape | Commande | Resp. | Type |
+|---|---|---|---|
+| Téléchargement | `scripts/download_data.sh` | M | batch |
+| Bronze batch | `spark/bronze/ingest_batch.py` | M | batch |
+| Silver batch + GE | `spark/silver/build_silver.py --mode batch` | M | batch |
+| Contrôles GE seuls | `quality/run_checks.py --layer silver` | M | batch |
+| Réconciliation Gold | `spark/gold/reconcile.py` | M | batch |
+| Entraînement modèle 1 | `ml/training/train_regression.py` | H | batch |
+| Entraînement modèle 2 | `ml/training/train_classifier.py` | H | batch |
+| Monitoring horaire | `ml/monitoring/compute_monitoring.py` | H | batch |
+| Cube | `spark/gold/build_cube.py` | H | batch |
+| Publication | `scripts/publish_serving.py` | S | batch |
+| Bronze streaming | `spark/bronze/ingest_stream.py` | M | **continu** (service Docker) |
+| Silver streaming | `spark/silver/build_silver.py --mode stream` | M | **continu** |
+| Scoring streaming | `ml/scoring/score_stream.py` | H | **continu** |
+| Rejeu 2025 | `ingestion/replay/replay.py` | M | **continu** |
+
+### 2.5 Schéma `serving` (PostgreSQL, produit par S)
+Copies de `gold.monitoring_hourly` et `gold.model_versions`, plus des vues pour les dashboards qui **masquent les cellules de moins de 10 trajets**. Superset et Grafana ne lisent que `serving`.
+
+---
+
+## 3. Calendrier et rendez-vous d'intégration
+
+| Date | Rendez-vous | Ce qui doit être prêt | Si ce n'est pas prêt |
+|---|---|---|---|
+| **dim. 06/12 soir** | R0 — Contrat | §2 relu, `contracts.py` poussé | il est validé tel quel le 07/12 midi |
+| **mar. 08/12 soir** | R1 — Échantillon | `lakehouse/sample/silver_trips` (1 semaine d'oct. 2024) | H continue sur les Parquet bruts |
+| **mer. 09/12 soir** | R2 — Silver réel | `silver.trips` réel, batch + stream | H continue sur l'échantillon |
+| **jeu. 10/12 soir** | R3 — Gold réel | `gold.predictions`, `gold.monitoring_hourly` réels | S continue sur ses tables de test |
+| **ven. 11/12 soir** | R4 — Chaîne complète | test depuis un clone propre (T3.1) | on liste les bugs, chacune corrige son bloc le 12/12 |
+| **sam. 12/12 18h** | R5 — Écrits | sections du rapport + slides de chacune | réattribution |
+| **dim. 13/12** | R6 — Livraison | répétition de la démo, envoi | — |
+
+Chaque rendez-vous = 15 min (appel ou message), noté dans le Journal.
+
+---
+
+## 4. Conventions de travail
+
+### Statuts
+`⬜ à faire` · `🔄 en cours` · `✅ fait` · `⛔ bloqué` · `↪️ réattribué`
+
+### Git
+- Branche par tâche : `<prenom>/<ID>-<sujet>` (ex. `manal/T1.3-debezium`).
+- Message de commit qui commence par l'ID : `T1.3: connecteur Debezium trips_2025`.
+- Pull request vers `main`. Une PR qui touche `spark/common/contracts.py` doit être relue par les consommatrices concernées.
+- Chacune ne modifie que les dossiers de son bloc. Si tu dois toucher au bloc d'une autre, tu ouvres une PR et tu la préviens.
+- Jamais de données, de `.env` ni de sel dans Git.
+
+### Dossiers par bloc
+- **M :** `docker/compose.core.yml`, `scripts/download_data.sh`, `ingestion/`, `spark/common/`, `spark/bronze/`, `spark/silver/`, `spark/gold/reconcile.py`, `quality/`
+- **H :** `ml/`, `spark/gold/build_cube.py`
+- **S :** `docker/compose.ops.yml`, `airflow/`, `scripts/publish_serving.py`, `scripts/mock_gold.py`, `dashboards/`, `governance/`
+
+### Comment laisser une trace (obligatoire)
+Quand tu commences ou finis une tâche :
+1. Mets à jour son **statut** dans le tableau de bord (§5) **et** dans le bloc de la tâche (§6).
+2. Remplis la ligne `Trace` du bloc : date, qui, commit ou PR, ce qu'il faut savoir.
+3. Ajoute une ligne en bas du **Journal** (§11), sans jamais modifier les lignes déjà écrites :
+   `- AAAA-MM-JJ · Prénom · ID · statut · commit/PR · note courte`
+
+### Règle de réattribution (validée par le trinôme)
+- Une tâche sans trace **48 h après sa date de début** est signalée dans le Journal (`⚠️ relance`).
+- Sans réponse **24 h après la relance**, elle est réattribuée (`↪️ réattribué → X`) et c'est noté dans le Journal.
+- Le Journal sert de base à la **fiche de contribution individuelle** (livrable n°5).
+
+---
+
+## 5. Tableau de bord
+
+> Colonne **Travaille sur** : ce dont la tâche a besoin pour avancer. On n'y trouve jamais « attendre la tâche d'une autre ».
+
+| ID | Tâche | Resp. | Début | Échéance | Travaille sur | Statut |
+|---|---|---|---|---|---|---|
+| **Phase 0 — Fondations (06–08/12)** | | | | | | |
+| T0.1 | Créer le repo, inviter H et S, protéger `main` | M | 06/12 | 06/12 | — | ⬜ |
+| T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | ⬜ |
+| T0.3 | Script de téléchargement des données TLC + zones | M | 06/12 | 07/12 | — | ⬜ |
+| T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ⬜ |
+| T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ⬜ |
+| T0.6 | Exploration des données 2024 + choix des features (D-05) | H | 07/12 | 08/12 | Parquet bruts | ⬜ |
+| T0.7 | `docker/compose.ops.yml` : Airflow, MLflow, Superset, Grafana | S | 07/12 | 08/12 | D-01 | ⬜ |
+| T0.8 | Générateur de tables de test `gold.*` à partir du contrat | S | 07/12 | 08/12 | contrat | ⬜ |
+| **Phase 1 — Chacune dans son bloc (07–09/12)** | | | | | | |
+| T1.1 | Module partagé `spark/common` (nettoyage, `duration_min`, `trip_id`, contrôle de schéma) | M | 07/12 | 08/12 | contrat | ⬜ |
+| T1.2 | Échantillon `sample/silver_trips` (1 semaine d'oct. 2024) | M | 08/12 | 08/12 | T1.1 (son bloc) | ⬜ |
+| T1.3 | Rejeu 2025 → PostgreSQL + connecteur Debezium → Kafka | M | 08/12 | 09/12 | compose.core | ⬜ |
+| T1.4 | Bronze batch + Bronze streaming | M | 08/12 | 09/12 | son bloc | ⬜ |
+| T1.5 | Suite Great Expectations à l'entrée de Silver + quarantaine | M | 08/12 | 09/12 | son bloc | ⬜ |
+| T1.6 | Silver batch + streaming (typage, dédup, GE) | M | 09/12 | 09/12 | son bloc | ⬜ |
+| T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ⬜ |
+| T1.8 | Scoring + MAE/PSI en batch, écrits au format du contrat | H | 09/12 | 09/12 | échantillon | ⬜ |
+| T1.9 | DAG Airflow avec tous les points d'entrée du §2.4 (`echo` si absents) | S | 08/12 | 09/12 | contrat | ⬜ |
+| T1.10 | Publication `gold.*` → `serving.*` + vues avec masquage < 10 | S | 08/12 | 09/12 | tables de test | ⬜ |
+| T1.11 | Catalogue v1 généré à partir du contrat (D-04) | S | 08/12 | 09/12 | contrat | ⬜ |
+| **Phase 2 — Branchement sur le réel et compléments (09–11/12)** | | | | | | |
+| T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ⬜ |
+| T2.2 | Robustesse streaming : redémarrage, checkpoints, taux de rejet GE | M | 10/12 | 10/12 | son bloc | ⬜ |
+| T2.3 | Modèle 1 réentraîné sur Silver réel → registre MLflow | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | ⬜ |
+| T2.4 | Scoring streaming → `gold.predictions` | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | ⬜ |
+| T2.5 | Monitoring horaire réel → `gold.monitoring_hourly`, `gold.model_versions` | H | 10/12 | 10/12 | son bloc | ⬜ |
+| T2.6 | Modèle 2 (classification) + gestion du déséquilibre (D-03) | H | 10/12 | 11/12 | son bloc | ⬜ |
+| T2.7 | Cube Spark SQL + 3–4 requêtes d'exemple | H | 11/12 | 11/12 | son bloc | ⬜ |
+| T2.8 | Dashboard Superset (4 KPI → décisions) | S | 09/12 | 11/12 | tables de test → réel | ⬜ |
+| T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | ⬜ |
+| T2.10 | Sécurité : rôles Postgres/Superset/Grafana, `.env`, sel | S | 09/12 | 10/12 | son bloc | ⬜ |
+| T2.11 | DAG complet sur les vrais scripts, run vert | S | 10/12 | 11/12 | scripts disponibles | ⬜ |
+| **Phase 3 — Intégration (11/12)** | | | | | | |
+| T3.1 | Test bout en bout depuis un clone propre (R4) | M | 11/12 | 11/12 | tout | ⬜ |
+| T3.2 | Catalogue complet + lignage + `governance/rgpd.md` | S | 11/12 | 11/12 | son bloc | ⬜ |
+| T3.3 | Seuil métier (D-06) + scénario de démo (semaine du 05/01/2025) | H | 11/12 | 12/12 | son bloc | ⬜ |
+| **Phase 4 — Livrables (11–13/12)** | | | | | | |
+| T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | ⬜ |
+| T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ⬜ |
+| T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | ⬜ |
+| T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ⬜ |
+| T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
+| T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ⬜ |
+| T4.7 | Fiche de contribution individuelle (à partir du Journal) | M | 13/12 | 13/12 | Journal | ⬜ |
+
+---
+
+## 6. Détail des tâches
+
+> Format : **Quoi** · **Fini quand** (critère vérifiable) · **Trace**.
+
+### Phase 0 — Fondations
+
+#### T0.1 — Repo — M — ⬜
+- **Quoi :** créer le repo GitHub, pousser ce squelette, inviter H et S, protéger `main` (PR obligatoire).
+- **Fini quand :** H et S ont accès et ont cloné.
+- **Trace :**
+
+#### T0.2 — Contrat — M — ⬜
+- **Quoi :** traduire le §2 en code dans `spark/common/contracts.py` : un `StructType` par table, les chemins, et une fonction `check_schema(df, table)` qui lève une erreur claire si le schéma ne correspond pas. H et S relisent la PR.
+- **Fini quand :** PR fusionnée avec l'accord de H et S (ou validée d'office le 07/12 à midi, cf. R0).
+- **Trace :**
+
+#### T0.3 — Téléchargement des données — M — ⬜
+- **Quoi :** `scripts/download_data.sh` récupère `yellow_tripdata_2024-10/11/12` et `2025-01/02` (Parquet) + `taxi_zone_lookup.csv` dans `data/raw/`. Si un fichier est inaccessible : générateur reproductible (avec l'accord du prof).
+- **Fini quand :** le script est idempotent et `data/` est ignoré par Git.
+- **Trace :**
+
+#### T0.4 — Versions figées — M — ⬜
+- **Quoi :** remplir D-01 (§8). H et S utilisent les mêmes versions dans leurs fichiers.
+- **Fini quand :** D-01 rempli, aucune image `latest`.
+- **Trace :**
+
+#### T0.5 — Compose socle — M — ⬜
+- **Quoi :** `docker/compose.core.yml` avec PostgreSQL (`wal_level=logical`), Kafka (KRaft), Kafka Connect avec le plugin Debezium, Spark (+ jars Delta et Kafka), volume `lakehouse/`, réseau Docker nommé `modelwatch` (partagé avec `compose.ops.yml`).
+- **Fini quand :** `docker compose -f docker/compose.core.yml up -d` démarre et un `spark-submit` de test écrit puis relit une table Delta.
+- **Trace :**
+
+#### T0.6 — Exploration et features — H — ⬜
+- **Quoi :** notebook ou script dans `ml/training/` sur un échantillon des Parquet 2024 : distribution des durées, valeurs aberrantes, choix des features (connues au départ du trajet uniquement), règles de nettoyage proposées pour Silver.
+- **Fini quand :** features et règles écrites dans D-05. M reprend les règles de nettoyage dans GE.
+- **Trace :**
+
+#### T0.7 — Compose ops — S — ⬜
+- **Quoi :** `docker/compose.ops.yml` : Airflow, MLflow (backend PostgreSQL, artefacts sur volume), Superset, Grafana, sur le réseau `modelwatch`. Ce fichier doit pouvoir démarrer **seul** (avec son propre Postgres de métadonnées si besoin) pour que S ne dépende pas de T0.5.
+- **Fini quand :** les quatre interfaces s'ouvrent, et leurs URL sont notées dans le README (mots de passe dans `.env`).
+- **Trace :**
+
+#### T0.8 — Tables de test — S — ⬜
+- **Quoi :** `scripts/mock_gold.py` génère `gold.predictions`, `gold.monitoring_hourly` et `gold.model_versions` **à partir des schémas de `contracts.py`**, avec des valeurs réalistes (une hausse de MAE et de PSI après le 05/01/2025 pour tester les alertes).
+- **Fini quand :** les tables de test passent `check_schema`.
+- **Trace :**
+
+### Phase 1 — Chacune dans son bloc
+
+#### T1.1 — Module partagé — M — ⬜
+- **Quoi :** `spark/common/` : nettoyage, calcul de `duration_min`, `trip_id`, création de la `SparkSession` (fuseau, Delta). Utilisé **par le batch et le streaming** : c'est notre réponse à la limite Lambda « logique dupliquée ».
+- **Fini quand :** les deux chemins importent le même module, avec un test unitaire sur un petit DataFrame.
+- **Trace :**
+
+#### T1.2 — Échantillon Silver — M — ⬜
+- **Quoi :** 1 semaine d'octobre 2024 passée par `spark/common` → `lakehouse/sample/silver_trips`, au format exact du contrat. Prévenir H dans le Journal.
+- **Fini quand :** l'échantillon passe `check_schema("silver.trips")`.
+- **Trace :**
+
+#### T1.3 — Rejeu + Debezium — M — ⬜
+- **Quoi :** `ingestion/replay/replay.py` lit les Parquet 2025, trie par heure de départ, insère dans `trips_2025` à un rythme accéléré (facteur, taux d'échantillonnage et date de départ réglables, D-02). Config Debezium dans `ingestion/connectors/`, enregistrée via l'API REST de Kafka Connect.
+- **Fini quand :** les insertions arrivent dans le topic, et le rejeu peut s'arrêter et repartir sans doublons.
+- **Trace :**
+
+#### T1.4 — Bronze — M — ⬜
+- **Quoi :** batch : Parquet 2024 → `bronze.trips` ; streaming : Kafka → `bronze.trips` avec checkpoint. Sans perte, avec `_ingestion_ts` et `_source`.
+- **Fini quand :** nombre de lignes de Bronze batch = celui des fichiers ; le streaming survit à un redémarrage.
+- **Trace :**
+
+#### T1.5 — Great Expectations — M — ⬜
+- **Quoi :** suite dans `quality/great_expectations/`, appliquée à l'entrée de Silver. Règles : durée entre 1 et 180 min, distance ≥ 0, zones dans 1..265, pickup < dropoff, dates dans la période, colonnes obligatoires non nulles (+ règles de D-05). Rejets → `silver.quarantine`.
+- **Fini quand :** rapport GE (Data Docs) généré, taux de rejet noté dans la Trace.
+- **Trace :**
+
+#### T1.6 — Silver — M — ⬜
+- **Quoi :** `silver.trips` typée, dédupliquée sur `trip_id`, contrôlée par GE, pour les deux chemins. Annoncer R2 dans le Journal.
+- **Fini quand :** Silver alimentée en batch et en streaming, sans doublon, et `check_schema` passe.
+- **Trace :**
+
+#### T1.7 — Baseline + modèle 1 — H — ⬜
+- **Quoi :** baseline = durée médiane par paire de zones ; GBT ou RF ; split temporel (ex. oct.–nov. train, 1re moitié de déc. validation, 2e moitié test) ; suivi MLflow via `MLFLOW_TRACKING_URI` (local d'abord). Démarrer sur les Parquet bruts, puis passer sur l'échantillon dès R1.
+- **Fini quand :** le modèle bat la baseline sur le test, et le run est visible dans MLflow.
+- **Trace :**
+
+#### T1.8 — Scoring + monitoring batch — H — ⬜
+- **Quoi :** sur l'échantillon, produire `gold.predictions` et `gold.monitoring_hourly` (MAE, RMSE, PSI, couverture) en batch, au format du contrat. Le passage au streaming se fait en T2.4.
+- **Fini quand :** les deux tables passent `check_schema`.
+- **Trace :**
+
+#### T1.9 — DAG squelette — S — ⬜
+- **Quoi :** `airflow/dags/modelwatch_dag.py` avec une tâche par point d'entrée batch du §2.4, dans l'ordre : téléchargement → Bronze → Silver + GE → réconciliation → entraînement → monitoring → cube → publication. Si un script n'existe pas encore, la tâche fait `echo`.
+- **Fini quand :** le DAG s'exécute de bout en bout dans l'UI.
+- **Trace :**
+
+#### T1.10 — Publication vers PostgreSQL — S — ⬜
+- **Quoi :** `scripts/publish_serving.py` copie les tables `gold.*` vers le schéma `serving` + vues avec masquage < 10 trajets. Développé sur les tables de test de T0.8.
+- **Fini quand :** les tables `serving.*` se remplissent depuis les tables de test, et la commande est idempotente.
+- **Trace :**
+
+#### T1.11 — Catalogue v1 — S — ⬜
+- **Quoi :** décider du format (D-04). Remplir le catalogue à partir du contrat : pour chaque table, couche, propriétaire, source, colonnes, données personnelles oui/non, règles qualité, rétention.
+- **Fini quand :** toutes les tables du §2 sont décrites.
+- **Trace :**
+
+### Phase 2 — Branchement sur le réel et compléments
+
+#### T2.1 — Réconciliation Gold — M — ⬜
+- **Quoi :** `spark/gold/reconcile.py` : `MERGE` Delta sur `trip_id` de `silver.trips` vers `gold.trips`, frontière au 01/01/2025.
+- **Fini quand :** test d'idempotence passé (on rejoue un lot, les comptages ne bougent pas), résultat noté dans la Trace pour le rapport.
+- **Trace :**
+
+#### T2.2 — Robustesse streaming — M — ⬜
+- **Quoi :** tester arrêt et redémarrage des jobs continus, vérifier les checkpoints, mesurer le taux de rejet GE sur 2025 (il devrait refléter les changements de 2025).
+- **Fini quand :** aucun doublon ni perte après un redémarrage, chiffres notés dans la Trace.
+- **Trace :**
+
+#### T2.3 — Modèle 1 sur données réelles — H — ⬜
+- **Quoi :** réentraîner sur `silver.trips` réel (si R2 est en retard, rester sur l'échantillon), enregistrer dans le registre MLflow, écrire `gold.model_versions`.
+- **Fini quand :** version `duration_gbt-v1` en `production` dans le registre et dans `gold.model_versions`.
+- **Trace :**
+
+#### T2.4 — Scoring streaming — H — ⬜
+- **Quoi :** `ml/scoring/score_stream.py` charge le modèle depuis MLflow et score les trajets 2025 qui arrivent dans Silver → `gold.predictions`.
+- **Fini quand :** les prédictions arrivent en continu pendant le rejeu.
+- **Trace :**
+
+#### T2.5 — Monitoring réel — H — ⬜
+- **Quoi :** `ml/monitoring/compute_monitoring.py` calcule `gold.monitoring_hourly` sur les vraies prédictions (référence de PSI = 2024). Annoncer R3 dans le Journal.
+- **Fini quand :** la dérive est visible après le 05/01/2025.
+- **Trace :**
+
+#### T2.6 — Modèle 2 — H — ⬜
+- **Quoi :** classification « MAE > seuil l'heure suivante » sur les fenêtres heure × zone. Traiter le manque de positifs avant 2025 (D-03). Comparer à la règle de seuil. Remplir `risk_score`.
+- **Fini quand :** rappel, précision, F1, PR-AUC comparés à la règle de seuil, et run visible dans MLflow.
+- **Trace :**
+
+#### T2.7 — Cube Spark SQL — H — ⬜
+- **Quoi :** vues du cube (dimensions modèle, version, zone, période ; mesures MAE, RMSE, volume, dérive) + 3–4 requêtes d'exemple dont les résultats vont dans `docs/`.
+- **Fini quand :** les requêtes tournent sur les données réelles.
+- **Trace :**
+
+#### T2.8 — Superset — S — ⬜
+- **Quoi :** dashboard métier sur `serving` : les 4 KPI → décisions (§0), filtres zone/période/version. Construit sur les tables de test, puis rebranché au réel après R3 (aucun changement nécessaire si le contrat est respecté). Export JSON dans `dashboards/superset/`.
+- **Fini quand :** le dashboard s'importe sur une installation propre.
+- **Trace :**
+
+#### T2.9 — Grafana — S — ⬜
+- **Quoi :** monitoring temps réel : lag et débit Kafka (via le compose socle), trajets scorés par minute, MAE glissante, PSI, alerte au-dessus du seuil. Provisioning dans `dashboards/grafana/`.
+- **Fini quand :** les panneaux bougent pendant le rejeu et l'alerte se déclenche sur la semaine du 05/01/2025.
+- **Trace :**
+
+#### T2.10 — Sécurité — S — ⬜
+- **Quoi :** rôles PostgreSQL `ingestion` / `analyste` / `lecture`, rôles équivalents dans Superset et Grafana, `.env.example` à jour.
+- **Fini quand :** le rôle `lecture` ne voit que les vues masquées de `serving` (vérifié et noté).
+- **Trace :**
+
+#### T2.11 — DAG complet — S — ⬜
+- **Quoi :** remplacer les `echo` par les vrais scripts au fur et à mesure qu'ils arrivent dans `main`. Checkpoint GE bloquant.
+- **Fini quand :** un run complet est vert, avec capture d'écran dans `docs/`.
+- **Trace :**
+
+### Phase 3 — Intégration
+
+#### T3.1 — Test bout en bout — M — ⬜
+- **Quoi :** clone propre → `.env` → les deux compose → téléchargement → DAG → rejeu → dashboards. Chaque bug est noté au §10 avec la responsable du bloc concerné, qui le corrige.
+- **Fini quand :** la procédure du README marche sans étape manuelle non documentée.
+- **Trace :**
+
+#### T3.2 — Catalogue + RGPD — S — ⬜
+- **Quoi :** catalogue complet + lignage Bronze → Silver → Gold → serving ; `governance/rgpd.md` : finalité, minimisation, pseudonymisation, rétention Bronze 90 jours, droits, risque de ré-identification (cas NYC 2014).
+- **Fini quand :** chaque table a sa fiche dans le catalogue.
+- **Trace :**
+
+#### T3.3 — Seuil + scénario de démo — H — ⬜
+- **Quoi :** fixer le seuil (D-06) ; écrire `docs/soutenance/demo.md` (5–7 min) : état normal → rejeu du 05/01/2025 → hausse du PSI et de la MAE → alerte Grafana → décision lue dans Superset → réentraînement.
+- **Fini quand :** scénario joué une fois sur la chaîne réelle.
+- **Trace :**
+
+### Phase 4 — Livrables
+
+#### T4.1 — Schéma d'architecture — M — ⬜
+- **Fini quand :** schéma dans `docs/architecture/` (source + PNG), utilisé dans le rapport et les slides.
+- **Trace :**
+
+#### T4.2 — Rapport : sections 1–3, 8 + assemblage — M — ⬜
+- **Fini quand :** rapport complet de 15–20 pages, relu, exporté en PDF.
+- **Trace :**
+
+#### T4.3 — Rapport : sections 4–5 — H — ⬜
+- **Fini quand :** sections remises à M avant R5.
+- **Trace :**
+
+#### T4.4 — Rapport : sections 6–7 — S — ⬜
+- **Fini quand :** sections remises à M avant R5.
+- **Trace :**
+
+#### T4.5 — Slides — H — ⬜
+- **Quoi :** chacune prépare les diapos de son bloc avant R5 ; H assemble (10–15 diapos au total).
+- **Trace :**
+
+#### T4.6 — README — M — ⬜
+- **Fini quand :** contient prérequis, lancement, données, démo, structure du repo.
+- **Trace :**
+
+#### T4.7 — Fiche de contribution — M — ⬜
+- **Quoi :** tirée du Journal (§11) et de `git shortlog -sn`, validée par les trois membres.
+- **Trace :**
+
+---
+
+## 7. Couverture du cahier des charges
+
+| Exigence CDC | Tâches | Couvert ? |
+|---|---|---|
+| Ingestion en flux (Kafka Connect / Debezium) | T1.3, T1.4 | ⬜ |
+| Lakehouse Delta Lake, médaillon Bronze/Silver/Gold | T1.4, T1.6, T2.1 | ⬜ |
+| Great Expectations à l'entrée de Silver | T1.5 | ⬜ |
+| Cube analytique Spark SQL | T2.7 | ⬜ |
+| ≥ 1 modèle Spark MLlib + feature engineering | T0.6, T1.7, T2.3, T2.6 | ⬜ |
+| DAG Airflow sur toute la chaîne + MLflow | T1.9, T2.11, T2.3 | ⬜ |
+| Dashboard métier Superset | T2.8 | ⬜ |
+| Monitoring temps réel Grafana | T2.9 | ⬜ |
+| Catalogue, sécurité, RGPD | T1.11, T2.10, T3.2 | ⬜ |
+| Lambda : deux chemins + réconciliation dans Gold | T1.4, T1.6, T2.1 | ⬜ |
+| Docker Compose local | T0.5, T0.7, T3.1 | ⬜ |
+| Repo Git : README, docker-compose, données ou script | T0.3, T4.6 | ⬜ |
+| Rapport 15–20 p. | T4.2, T4.3, T4.4 | ⬜ |
+| Soutenance 10–15 diapos + démo live | T4.5, T3.3 | ⬜ |
+| Fiche de contribution individuelle | T4.7 | ⬜ |
+
+---
+
+## 8. Décisions
+
+> Une décision prise = une ligne datée, avec qui a décidé et pourquoi.
+
+| ID | Sujet | Décision | Qui / quand | Statut |
+|---|---|---|---|---|
+| D-00 | Répartition | Trois blocs indépendants reliés par un contrat de tables (§1–2), au lieu des rôles de la fiche de proposition | Manal, 06/12 | ✅ |
+| D-01 | Versions de la stack | Spark 3.5.x + delta-spark compatible, Kafka (KRaft), Debezium 2.x, PostgreSQL 16, Airflow 2.x, MLflow 2.x, Superset, Grafana, GE — **à figer en T0.4, aucune image `latest`** | | ⬜ à trancher |
+| D-02 | Charge en local | Rejeu échantillonné (ex. 10–20 % des trajets 2025) et débit limité ; services ops lancés seulement quand on en a besoin | | ⬜ à trancher |
+| D-03 | Modèle 2 : peu de positifs en 2024 | Fenêtre 1 h **par zone**. Options pour les positifs : entraîner sur une partie de 2025 (avec un test postérieur), baisser le seuil, pondérer les classes | | ⬜ à trancher |
+| D-04 | Outil de catalogue | Proposition : catalogue YAML versionné (`governance/catalog.yml`) généré à partir du contrat + page HTML ; OpenMetadata/DataHub trop lourds en local | | ⬜ à trancher |
+| D-05 | Features et règles de nettoyage | (rempli par H en T0.6) | | ⬜ |
+| D-06 | Seuil métier de MAE | (fixé par H en T3.3, ex. MAE de test × 1,3) | | ⬜ |
+| D-07 | Jobs streaming | Les jobs continus (rejeu, Bronze/Silver streaming, scoring) tournent comme services Docker ; Airflow orchestre les étapes batch | | ⬜ à valider |
+
+---
+
+## 9. Rapport — répartition des sections (15–20 p.)
+
+| Section | Auteur | Pages | Statut |
+|---|---|---|---|
+| 1. Problématique et contexte métier | M | 1–2 | ⬜ |
+| 2. Architecture : schéma, choix Lambda, limites | M | 3 | ⬜ |
+| 3. Ingestion, médaillon, qualité (GE), réconciliation | M | 3 | ⬜ |
+| 4. Analytics : cube Spark SQL | H | 2 | ⬜ |
+| 5. ML : features, modèles, résultats, MLflow | H | 3–4 | ⬜ |
+| 6. Orchestration et restitution (Airflow, Superset, Grafana) | S | 2 | ⬜ |
+| 7. Gouvernance, sécurité et RGPD | S | 2 | ⬜ |
+| 8. Limites et perspectives | M | 1 | ⬜ |
+
+---
+
+## 10. Blocages et bugs ouverts
+
+> Ce qui empêche d'avancer, et les bugs trouvés à l'intégration. On retire une ligne seulement quand c'est résolu (et on le note dans le Journal).
+
+| Date | Tâche / bloc | Problème | Responsable | Résolu ? |
+|---|---|---|---|---|
+| | | | | |
+
+---
+
+## 11. Journal (append-only)
+
+> Une ligne par événement, la plus récente en bas. On n'édite pas les anciennes lignes.
+> Format : `- AAAA-MM-JJ · Prénom · ID · statut · commit/PR · note`
+
+- 2026-12-06 · Manal · — · 🔄 · — · création du repo et de tasks.md
+- 2026-12-06 · Manal · D-00 · ✅ · — · nouvelle répartition en trois blocs indépendants reliés par un contrat de tables
