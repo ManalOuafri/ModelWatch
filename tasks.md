@@ -78,9 +78,10 @@ On découpe le projet en **trois blocs indépendants**. Chaque bloc a **une seul
 
 ### 2.1 Conventions communes
 - **Fuseau horaire :** les dates TLC sont en heure locale de New York sans fuseau. On garde l'heure locale et on fixe partout `spark.sql.session.timeZone = America/New_York`.
+- **Type `timestamp` :** dans le contrat, `timestamp` = `TimestampType` (jamais `TIMESTAMP_NTZ`). Les Parquet TLC sont lus en `TIMESTAMP_NTZ` : Silver les convertit (même heure locale, session en `America/New_York`).
 - **Unités :** durées en **minutes** (`double`), distances en **miles**, montants en **USD**.
 - **Zones :** `int` de 1 à 265, identifiants TLC. `0` = toutes zones confondues dans les agrégats.
-- **Identifiant :** `trip_id` = `sha256(sel + vendor_id + pickup_ts + dropoff_ts + pu_zone_id + do_zone_id)` en hexadécimal. Calculé **uniquement** par `spark/common`.
+- **Identifiant :** `trip_id` = `sha256(concat_ws("|", sel, coalesce(vendor_id, ""), pickup_ts, dropoff_ts, pu_zone_id, do_zone_id))` en hexadécimal, timestamps au format `yyyy-MM-dd HH:mm:ss`. Le séparateur évite les collisions (`"1"+"23"` = `"12"+"3"`) et le `coalesce` évite un `trip_id` null quand `vendor_id` est null. Calculé **uniquement** par `spark/common`.
 - **Chemins Delta :** `lakehouse/<couche>/<table>` (ex. `lakehouse/silver/trips`). Échantillons : `lakehouse/sample/<table>`.
 - **Version de modèle :** `<nom>-v<n>` (ex. `duration_gbt-v1`), identique à la version du registre MLflow.
 - **MLflow :** l'adresse vient de la variable `MLFLOW_TRACKING_URI`. En attendant le serveur de S, H utilise un dossier local `mlruns/` ; ensuite il suffit de changer la variable.
@@ -106,7 +107,13 @@ On découpe le projet en **trois blocs indépendants**. Chaque bloc a **une seul
 
 **`gold.trips`** — même schéma que `silver.trips`, réconcilié batch + speed par `MERGE` sur `trip_id` (frontière au 01/01/2025).
 
-**`dim.zones`** — `zone_id int, borough string, zone string, service_zone string`.
+**`dim.zones`** — chemin `lakehouse/dim/zones`
+| Colonne | Type | Null ? | Description |
+|---|---|---|---|
+| zone_id | int | non | 1–265 |
+| borough | string | oui | « Unknown » / « N/A » possibles (zones 264–265) |
+| zone | string | oui | |
+| service_zone | string | oui | |
 
 ### 2.3 Tables produites par H (ML et monitoring)
 
@@ -136,18 +143,18 @@ On découpe le projet en **trois blocs indépendants**. Chaque bloc a **une seul
 | rmse | double | oui | |
 | psi | double | oui | dérive par rapport à la référence 2024 |
 | risk_score | double | oui | probabilité du modèle 2 |
-| alert | boolean | non | `mae > seuil` (D-06) |
+| alert | boolean | non | `mae > seuil` (D-06) ; `false` si `mae` est null |
 
 **`gold.model_versions`**
-| Colonne | Type | Description |
-|---|---|---|
-| model_version | string | |
-| model_type | string | `regression` ou `classification` |
-| trained_at | timestamp | |
-| train_period | string | ex. `2024-10-01/2024-11-30` |
-| mae_test, rmse_test | double | null pour la classification |
-| f1_test, pr_auc_test | double | null pour la régression |
-| status | string | `candidate`, `production`, `retired` |
+| Colonne | Type | Null ? | Description |
+|---|---|---|---|
+| model_version | string | non | |
+| model_type | string | non | `regression` ou `classification` |
+| trained_at | timestamp | non | |
+| train_period | string | non | ex. `2024-10-01/2024-11-30` |
+| mae_test, rmse_test | double | oui | null pour la classification |
+| f1_test, pr_auc_test | double | oui | null pour la régression |
+| status | string | non | `candidate`, `production`, `retired` |
 
 ### 2.4 Points d'entrée des jobs (utilisés par le DAG de S)
 
@@ -231,7 +238,7 @@ Quand tu commences ou finis une tâche :
 |---|---|---|---|---|---|---|
 | **Phase 0 — Fondations (06–08/12)** | | | | | | |
 | T0.1 | Créer le repo, inviter H et S, protéger `main` | M | 06/12 | 06/12 | — | ✅ |
-| T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | 🔄 en relecture par H et S |
+| T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | ✅ |
 | T0.3 | Script de téléchargement des données TLC + zones | M | 06/12 | 07/12 | — | ✅ |
 | T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ✅ |
 | T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ✅ |
@@ -288,10 +295,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** H et S ont accès et ont cloné.
 - **Trace :** 2026-12-06 · Manal · ✅ · commit `5f04153` (squelette + tasks.md) poussé sur `main` · H et S invitées · dépôt rendu public pour activer la protection · ruleset sur `main` (force push et suppression interdits ; exigence de PR retirée, D-08). Numéros de tâche corrigés dans `.env.example` et le README sur la branche `manal/T0.2-contrat`.
 
-#### T0.2 — Contrat — M — 🔄
+#### T0.2 — Contrat — M — ✅
 - **Quoi :** traduire le §2 en code dans `spark/common/contracts.py` : un `StructType` par table, les chemins, et une fonction `check_schema(df, table)` qui lève une erreur claire si le schéma ne correspond pas. H et S relisent la branche `manal/T0.2-contrat` sur GitHub.
 - **Fini quand :** branche fusionnée dans `main` avec l'accord de H et S (ou validée d'office le 07/12 à midi, cf. R0).
-- **Questions ouvertes** (réponses de H et S attendues avant le 07/12 midi ; en attendant, `contracts.py` applique la proposition) :
+- **Questions (résolues le 06/12 : H et S ont validé les 6 propositions telles quelles, reportées au §2) :**
   1. `gold.model_versions` (H) : nullabilité non précisée. Proposition : `mae_test`, `rmse_test`, `f1_test`, `pr_auc_test` nullables, le reste non nul.
   2. `dim.zones` : nullabilité non précisée. Proposition : `zone_id` non nul, `borough`, `zone`, `service_zone` nullables (« Unknown » / « N/A » pour 264–265).
   3. `dim.zones` : chemin non précisé (`dim` n'est pas une couche). Proposition : `lakehouse/dim/zones` ; autre option : `lakehouse/silver/zones`.
@@ -299,6 +306,7 @@ Quand tu commences ou finis une tâche :
   5. `timestamp` : les Parquet TLC sont lus en `timestamp_ntz`. Proposition : le contrat impose `TimestampType`, cast en Silver ; à écrire au §2.1.
   6. `gold.monitoring_hourly.alert` (H) : non nul alors que `mae` peut être null. Proposition : `alert = false` si `mae` est null.
 - **Trace :** 2026-12-06 · Manal · 🔄 en relecture par H et S · branche `manal/T0.2-contrat`, commit `T0.2: contrat des tables` · `spark/common/contracts.py` (6 schémas, chemins, `check_schema` avec option `check_nulls`) + `spark/common/test_contracts.py` (11 tests verts, Python 3.11, pyspark 3.5.10, Java 17 et 21). 6 questions ouvertes ci-dessus.
+  2026-12-06 · Manal · ✅ · branche `manal/T0.2-validation`, commit `T0.2: contrat validé par H et S` · H et S ont validé les 6 propositions : reportées au §2 (type `timestamp` et formule du `trip_id` au §2.1, tableau `dim.zones` avec chemin, nullabilité de `gold.model_versions`, `alert = false` si `mae` est null). `contracts.py` : commentaires « question ouverte » retirés, constantes `TRIP_ID_SEPARATOR` et `TRIP_ID_TS_FORMAT` ajoutées pour T1.1 ; aucun schéma modifié, 11 tests verts.
 
 #### T0.3 — Téléchargement des données — M — ✅
 - **Quoi :** `scripts/download_data.sh` récupère `yellow_tripdata_2024-10/11/12` et `2025-01/02` (Parquet) + `taxi_zone_lookup.csv` dans `data/raw/`. Si un fichier est inaccessible : générateur reproductible (avec l'accord du prof).
@@ -597,3 +605,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Manal · T0.4 · ✅ · manal/T0.4-versions · D-01 tranché (Spark 3.5.10, Delta 3.3.3, Kafka 3.9.2, Debezium 2.7.4, Postgres 16.16, Airflow 2.11.2, MLflow 2.22.4, GX 1.25.0, Superset 4.1.4, Grafana 12.4.16) ; `requirements.txt` commun à la racine : H et S l'utilisent pour leur venv et reprennent les tags d'images dans leurs compose
 - 2026-12-06 · Manal · T0.5 · ✅ · manal/T0.5-compose · socle Docker (Postgres, Kafka KRaft, Connect + Debezium, Spark master + worker) testé, `spark-submit` Delta OK ; S : réseau `modelwatch` à déclarer par son nom dans `compose.ops.yml`, jobs Spark lancés par `docker exec` dans `spark-master`
 - 2026-12-06 · Manal · D-01 · ✅ · manal/T0.5-compose · ajouts découverts en T0.5 : JDBC PostgreSQL 42.7.15 (+ dépendances du connecteur Kafka), Python 3.10.12 dans l'image Spark
+- 2026-12-06 · Manal · T0.2 · ✅ · manal/T0.2-validation · contrat validé par H et S (6 propositions acceptées telles quelles), reporté au §2 et dans `contracts.py`
+- 2026-12-06 · Manal · R0 · ✅ · manal/T0.2-validation · rendez-vous Contrat tenu : §2 relu et validé par H et S, `contracts.py` poussé
