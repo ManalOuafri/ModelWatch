@@ -246,7 +246,7 @@ Quand tu commences ou finis une tâche :
 | T0.7 | `docker/compose.ops.yml` : Airflow, MLflow, Superset, Grafana | S | 07/12 | 08/12 | D-01 | ⬜ |
 | T0.8 | Générateur de tables de test `gold.*` à partir du contrat | S | 07/12 | 08/12 | contrat | ⬜ |
 | **Phase 1 — Chacune dans son bloc (07–09/12)** | | | | | | |
-| T1.1 | Module partagé `spark/common` (nettoyage, `duration_min`, `trip_id`, contrôle de schéma) | M | 07/12 | 08/12 | contrat | ⬜ |
+| T1.1 | Module partagé `spark/common` (nettoyage, `duration_min`, `trip_id`, contrôle de schéma) | M | 07/12 | 08/12 | contrat | ✅ |
 | T1.2 | Échantillon `sample/silver_trips` (1 semaine d'oct. 2024) | M | 08/12 | 08/12 | T1.1 (son bloc) | ⬜ |
 | T1.3 | Rejeu 2025 → PostgreSQL + connecteur Debezium → Kafka | M | 08/12 | 09/12 | compose.core | ⬜ |
 | T1.4 | Bronze batch + Bronze streaming | M | 08/12 | 09/12 | son bloc | ⬜ |
@@ -340,10 +340,10 @@ Quand tu commences ou finis une tâche :
 
 ### Phase 1 — Chacune dans son bloc
 
-#### T1.1 — Module partagé — M — ⬜
+#### T1.1 — Module partagé — M — ✅
 - **Quoi :** `spark/common/` : nettoyage, calcul de `duration_min`, `trip_id`, création de la `SparkSession` (fuseau, Delta). Utilisé **par le batch et le streaming** : c'est notre réponse à la limite Lambda « logique dupliquée ».
 - **Fini quand :** les deux chemins importent le même module, avec un test unitaire sur un petit DataFrame.
-- **Trace :**
+- **Trace :** 2026-12-06 · Manal · ✅ · branche `manal/T1.1-common`, commit `T1.1: module partagé spark/common` · `session.py` (`get_spark(app, delta="image"|"pip"|"off")`, `require_timezone`), `salt.py` (`get_salt`, `TRIP_ID_SALT` ≥ 32 caractères), `cleaning.py` (`standardize` NTZ → timestamp et int64 → int, `add_duration`, 8 règles nommées dans `validation_rules`, `split_valid` avec `_reject_reason`, `trip_id_column` selon §2.1, point d'entrée unique `to_silver(bronze, sel, période)` → (Silver au format du contrat, rejets pour la quarantaine)) ; `BATCH_PERIOD` 01/10–31/12/2024, `STREAM_PERIOD` 01/01–28/02/2025. 31 tests verts (dont `trip_id` recalculé avec `hashlib` pour verrouiller la formule). `compose.core.yml` : `.env` passé aux conteneurs Spark (sel). **Branchement batch et streaming vérifié en T1.6** (les jobs n'existent pas encore). Sur les données réelles d'oct. 2024, sur le cluster : 3 833 771 lignes → 3 731 728 en Silver, 102 043 rejets (2,66 %) : `montant_negatif` 1,60 %, `duree_hors_1_180` 1,03 %, `depart_apres_arrivee` 0,03 %, `date_hors_periode` 13 lignes. **Règle `montant_negatif` ajoutée** (à confirmer par H dans D-05) : les doublons de clé TLC sont des paires trajet + annulation (même trajet à +x $ et −x $, `payment_type` 4) ; avec la règle, les `trip_id` en double passent de 54 703 à 7 012, à dédupliquer en T1.6. À savoir : le fichier d'octobre contient des trajets jusqu'au 14/11 (doublons possibles avec novembre → dédup T1.6) ; un trajet qui traverse le passage à l'heure d'hiver (03/11/2024, 1 h–2 h) a une durée faussée d'une heure (heure locale TLC) ; T1.4 streaming : Debezium envoie les `timestamp without time zone` en microsecondes « comme si UTC », à convertir en `TIMESTAMP_NTZ` (heure locale) avant `to_silver`.
 
 #### T1.2 — Échantillon Silver — M — ⬜
 - **Quoi :** 1 semaine d'octobre 2024 passée par `spark/common` → `lakehouse/sample/silver_trips`, au format exact du contrat. Prévenir H dans le Journal.
@@ -607,3 +607,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Manal · D-01 · ✅ · manal/T0.5-compose · ajouts découverts en T0.5 : JDBC PostgreSQL 42.7.15 (+ dépendances du connecteur Kafka), Python 3.10.12 dans l'image Spark
 - 2026-12-06 · Manal · T0.2 · ✅ · manal/T0.2-validation · contrat validé par H et S (6 propositions acceptées telles quelles), reporté au §2 et dans `contracts.py`
 - 2026-12-06 · Manal · R0 · ✅ · manal/T0.2-validation · rendez-vous Contrat tenu : §2 relu et validé par H et S, `contracts.py` poussé
+- 2026-12-06 · Manal · T1.1 · 🔄 · — · début du module partagé `spark/common` (branche `manal/T1.1-common`)
+- 2026-12-06 · Manal · T1.1 · ✅ · manal/T1.1-common · `to_silver` commun batch/stream, 31 tests, testé sur oct. 2024 réel (2,66 % de rejets) ; branchement des deux chemins vérifié en T1.6 ; H : règle `montant_negatif` (annulations = doublons de trajets) à confirmer dans D-05

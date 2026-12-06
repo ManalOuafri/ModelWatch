@@ -3,20 +3,15 @@
     python -m pytest spark/common -v
 """
 
-import os
-import sys
 from datetime import date, datetime
 
-import pyspark
 import pytest
-from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import IntegerType, StructField, StructType, TimestampNTZType
 
 from spark.common.contracts import (
     SILVER_TRIPS,
     TABLES,
-    TIMEZONE,
     ContractError,
     check_schema,
     compare_schemas,
@@ -24,24 +19,7 @@ from spark.common.contracts import (
     table_path,
 )
 
-
-@pytest.fixture(scope="module")
-def spark():
-    # Utilise le Spark embarqué par le paquet pyspark installé, même si un
-    # SPARK_HOME d'une autre version existe sur la machine, et le même
-    # interpréteur Python pour les workers que pour le driver.
-    os.environ["SPARK_HOME"] = os.path.dirname(pyspark.__file__)
-    os.environ["PYSPARK_PYTHON"] = sys.executable
-    session = (
-        SparkSession.builder.master("local[1]")
-        .appName("test_contracts")
-        .config("spark.sql.session.timeZone", TIMEZONE)
-        .config("spark.sql.shuffle.partitions", "1")
-        .config("spark.ui.enabled", "false")
-        .getOrCreate()
-    )
-    yield session
-    session.stop()
+# La fixture `spark` est dans conftest.py.
 
 
 def silver_row(**overrides):
