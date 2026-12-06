@@ -17,6 +17,9 @@ x-spark: &spark
   build: ./spark
   image: modelwatch/spark:3.5.10
   working_dir: /opt/modelwatch
+  env_file:
+    - path: ../.env # TRIP_ID_SALT (T1.1) et identifiants PostgreSQL pour les jobs
+      required: true
   volumes:
     - ..:/opt/modelwatch # le repo : jobs, data/raw/ et lakehouse/ aux mêmes chemins partout
   environment:
