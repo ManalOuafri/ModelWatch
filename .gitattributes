@@ -1,0 +1,3 @@
+# Scripts shell toujours en fins de ligne LF, même sous Windows (core.autocrlf),
+# pour qu'ils tournent dans les conteneurs Linux (Airflow, Spark).
+*.sh text eol=lf

@@ -232,7 +232,7 @@ Quand tu commences ou finis une tâche :
 | **Phase 0 — Fondations (06–08/12)** | | | | | | |
 | T0.1 | Créer le repo, inviter H et S, protéger `main` | M | 06/12 | 06/12 | — | ✅ |
 | T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | 🔄 en relecture par H et S |
-| T0.3 | Script de téléchargement des données TLC + zones | M | 06/12 | 07/12 | — | ⬜ |
+| T0.3 | Script de téléchargement des données TLC + zones | M | 06/12 | 07/12 | — | ✅ |
 | T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ⬜ |
 | T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ⬜ |
 | T0.6 | Exploration des données 2024 + choix des features (D-05) | H | 07/12 | 08/12 | Parquet bruts | ⬜ |
@@ -300,10 +300,10 @@ Quand tu commences ou finis une tâche :
   6. `gold.monitoring_hourly.alert` (H) : non nul alors que `mae` peut être null. Proposition : `alert = false` si `mae` est null.
 - **Trace :** 2026-12-06 · Manal · 🔄 en relecture par H et S · branche `manal/T0.2-contrat`, commit `T0.2: contrat des tables` · `spark/common/contracts.py` (6 schémas, chemins, `check_schema` avec option `check_nulls`) + `spark/common/test_contracts.py` (11 tests verts, Python 3.11, pyspark 3.5.10, Java 17 et 21). 6 questions ouvertes ci-dessus.
 
-#### T0.3 — Téléchargement des données — M — ⬜
+#### T0.3 — Téléchargement des données — M — ✅
 - **Quoi :** `scripts/download_data.sh` récupère `yellow_tripdata_2024-10/11/12` et `2025-01/02` (Parquet) + `taxi_zone_lookup.csv` dans `data/raw/`. Si un fichier est inaccessible : générateur reproductible (avec l'accord du prof).
 - **Fini quand :** le script est idempotent et `data/` est ignoré par Git.
-- **Trace :**
+- **Trace :** 2026-12-06 · Manal · ✅ · branche `manal/T0.3-telechargement`, commit `T0.3: script de téléchargement des données` · 6 fichiers depuis le CDN officiel TLC (~306 Mo, ~2 min 20) ; 2e lancement : rien retéléchargé (~4 s) ; `--force` pour tout retélécharger ; écriture en `.part` puis renommage, contrôle `PAR1` des Parquet et des 265 zones du CSV, sha256 affichés. Générateur de secours inutile (tous les fichiers accessibles). `.gitattributes` ajouté (`*.sh` en LF pour les conteneurs Linux). À savoir : le conteneur Airflow (S) doit avoir `bash` et `curl` ; test en conteneur Linux à refaire en T0.5 ; les Parquet 2025 ont une colonne en plus (`cbd_congestion_fee`), à gérer en Bronze (T1.4).
 
 #### T0.4 — Versions figées — M — ⬜
 - **Quoi :** remplir D-01 (§8). H et S utilisent les mêmes versions dans leurs fichiers.
@@ -571,3 +571,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Manal · T0.1 · 🔄 · 5f04153 · repo poussé, H et S invitées ; protection de `main` à faire ; numéros de tâche corrigés dans `.env.example` et le README
 - 2026-12-06 · Manal · T0.1 · ✅ · ruleset 28870427 · dépôt public, `main` protégée : force push et suppression interdits
 - 2026-12-06 · Manal · D-08 · ✅ · — · pas de pull request : fusion locale dans `main` puis push ; contrat validé par message avant push (§1, §2, §4 mis à jour)
+- 2026-12-06 · Manal · T0.3 · 🔄 · — · début du script de téléchargement (branche `manal/T0.3-telechargement`)
+- 2026-12-06 · Manal · T0.3 · ✅ · manal/T0.3-telechargement · `scripts/download_data.sh` idempotent, testé ; `.gitattributes` ajouté à la racine (`*.sh` en LF) : concerne aussi les scripts de H et S ; Airflow (S) doit avoir `bash` + `curl`
