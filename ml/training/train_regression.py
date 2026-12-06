@@ -39,7 +39,7 @@ from pyspark import StorageLevel
 from pyspark.ml import Pipeline
 from pyspark.ml.feature import VectorAssembler
 from pyspark.ml.regression import GBTRegressor
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from ml.training.features import (
@@ -52,14 +52,13 @@ from ml.training.features import (
     fit_stats,
     save_stats,
 )
-from spark.common.cleaning import BATCH_PERIOD, deduplicate, to_silver
-from spark.common.contracts import check_schema, lakehouse_root, sample_path, table_path
-from spark.common.salt import get_salt
+from ml.data import load_trips
+from ml.monitoring.psi import ARTIFACT as PSI_ARTIFACT
+from ml.monitoring.psi import build_reference, save_reference
+from ml.registry import REGISTERED_MODEL, dfs_tmpdir, setup_mlflow
 from spark.common.session import get_spark
 
 EXPERIMENT = "duration_regression"
-REGISTERED_MODEL = "duration_gbt"
-RAW_FILES = [f"data/raw/yellow_tripdata_2024-{m}.parquet" for m in ("10", "11", "12")]
 
 #: Grille volontairement petite (temps de calcul en local) ; choix sur la MAE de validation.
 GRIDS = {
@@ -78,33 +77,6 @@ def log(msg: str) -> None:
 # ---------------------------------------------------------------------------
 # Données
 # ---------------------------------------------------------------------------
-
-
-def delta_exists(path: str) -> bool:
-    return os.path.isdir(os.path.join(path, "_delta_log"))
-
-
-def load_trips(spark: SparkSession, source: str) -> tuple[DataFrame, str]:
-    if source == "auto":
-        source = "silver" if delta_exists(table_path("silver.trips")) else "sample"
-    if source in ("silver", "sample"):
-        path = table_path("silver.trips") if source == "silver" else sample_path("silver.trips")
-        if not delta_exists(path):
-            raise FileNotFoundError(f"table Delta absente : {path}")
-        df = spark.read.format("delta").load(path)
-    elif source == "raw":
-        path = ",".join(RAW_FILES)
-        bronze = (
-            spark.read.parquet(*RAW_FILES)
-            .withColumn("_source", F.lit("batch"))
-            .withColumn("_ingestion_ts", F.current_timestamp())
-        )
-        df, _ = to_silver(bronze, get_salt(), BATCH_PERIOD)
-        df = deduplicate(df)
-    else:
-        raise ValueError(f"source inconnue : {source}")
-    log(f"source={source} chemin={path}")
-    return check_schema(df, "silver.trips"), source
 
 
 def split_dates(df: DataFrame, train_end: str | None, val_end: str | None) -> tuple[date, date, date, date]:
@@ -149,24 +121,10 @@ def fmt(m: dict[str, float]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def setup_mlflow():
-    # Pas d'exécutable git dans le conteneur : MLflow ne peut pas lire le SHA, inutile de l'afficher.
-    os.environ.setdefault("GIT_PYTHON_REFRESH", "quiet")
-    import mlflow
-
-    uri = os.environ.get("MLFLOW_TRACKING_URI") or "file:" + os.path.abspath("mlruns")
-    mlflow.set_tracking_uri(uri)
-    mlflow.set_experiment(EXPERIMENT)
-    log(f"MLflow : {uri} (expérience {EXPERIMENT})")
-    return mlflow
-
-
 def register(mlflow, model, run_id: str) -> str:
     """Enregistre le PipelineModel dans le registre ; renvoie `duration_gbt-v<n>`."""
-    # Dossier temporaire partagé par le driver et les exécuteurs (repo monté dans les deux conteneurs).
-    dfs_tmp = os.path.join(lakehouse_root(), "_tmp", "mlflow")
     info = mlflow.spark.log_model(model, artifact_path="model", registered_model_name=REGISTERED_MODEL,
-                                  dfs_tmpdir=dfs_tmp)
+                                  dfs_tmpdir=dfs_tmpdir())
     version = getattr(info, "registered_model_version", None)
     if version is None:
         client = mlflow.tracking.MlflowClient()
@@ -193,9 +151,11 @@ def main() -> int:
 
     spark = get_spark("train_regression")
     spark.sparkContext.setLogLevel("WARN")
-    mlflow = setup_mlflow()
+    mlflow = setup_mlflow(EXPERIMENT)
+    log(f"MLflow : {mlflow.get_tracking_uri()} (expérience {EXPERIMENT})")
 
-    trips, source = load_trips(spark, args.source)
+    trips, source, path = load_trips(spark, args.source)
+    log(f"source={source} chemin={path}")
     start, t_end, v_end, end = split_dates(trips, args.train_end, args.val_end)
     log(f"découpage : train {start} → {t_end} · validation → {v_end} · test → {end}")
 
@@ -204,6 +164,10 @@ def main() -> int:
     # Filtre d'entraînement D-05 : distance nulle exclue de l'apprentissage (pas de l'évaluation).
     in_train = (F.col("pickup_date") <= F.lit(t_end)) & (F.col("trip_distance_mi") > 0)
     stats = fit_stats(add_base_features(trips.filter(in_train)))
+    # Référence du PSI (monitoring) : durées de tous les trajets de la période d'entraînement,
+    # calculée tant que `trips` est sur disque ; enregistrée dans le run plus bas.
+    psi_dir = tempfile.mkdtemp(prefix="psi_reference_")
+    save_reference(build_reference(trips.filter(F.col("pickup_date") <= F.lit(t_end))), psi_dir)
 
     featured = add_features(trips, stats)
     train = featured.filter(in_train)
@@ -261,6 +225,7 @@ def main() -> int:
             with open(os.path.join(tmp, "feature_importances.json"), "w", encoding="utf-8") as f:
                 json.dump(dict(ranked), f, indent=2)
             mlflow.log_artifacts(os.path.join(tmp, "feature_stats"), "feature_stats")
+            mlflow.log_artifacts(psi_dir, PSI_ARTIFACT)
             mlflow.log_artifact(os.path.join(tmp, "feature_importances.json"))
 
         beats = m_test["mae"] < base_test["mae"]
