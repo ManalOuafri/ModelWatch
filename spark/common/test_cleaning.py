@@ -23,6 +23,7 @@ from spark.common.cleaning import (
     REJECT_REASON,
     add_duration,
     add_trip_id,
+    deduplicate,
     split_valid,
     standardize,
     to_silver,
@@ -201,6 +202,26 @@ def test_to_silver_refuse_un_mauvais_fuseau(spark):
             to_silver(bronze_df(spark), SALT, BATCH_PERIOD)
     finally:
         spark.conf.set("spark.sql.session.timeZone", TIMEZONE)
+
+
+# --- deduplicate -----------------------------------------------------------------
+
+
+def test_deduplicate_garde_une_ligne_par_trip_id_toujours_la_meme(spark):
+    first = datetime(2026, 12, 6, 12, 0, 0)
+    bronze = bronze_df(
+        spark,
+        bronze_row(_ingestion_ts=datetime(2026, 12, 6, 13, 0, 0), passenger_count=3),
+        bronze_row(_ingestion_ts=first, passenger_count=2),  # même trajet, arrivé plus tôt
+        bronze_row(PULocationID=100),  # autre trajet
+    )
+    silver, _ = to_silver(bronze, SALT, BATCH_PERIOD)
+    for _ in range(2):  # même résultat à chaque calcul
+        rows = deduplicate(silver).collect()
+        assert len(rows) == 2
+        kept = [r for r in rows if r.pu_zone_id == 161][0]
+        assert (kept._ingestion_ts, kept.passenger_count) == (first, 2)
+    check_schema(deduplicate(silver), "silver.trips", check_nulls=True)
 
 
 # --- sel -------------------------------------------------------------------------
