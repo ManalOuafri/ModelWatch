@@ -65,7 +65,7 @@ On découpe le projet en **trois blocs indépendants**. Chaque bloc a **une seul
 
 ### Pourquoi on n'aura pas de problèmes à l'intégration
 - **Une seule source de vérité pour les schémas** : `spark/common/contracts.py`. Tout job qui lit ou écrit une table du contrat importe son schéma depuis ce fichier, et les données de test en sont générées automatiquement.
-- **Un changement de contrat = une PR relue par les consommatrices** + une ligne dans le Journal. On ne renomme jamais une colonne en silence.
+- **Un changement de contrat = annoncé aux consommatrices et validé par elles (message ou appel) avant le push** + une ligne dans le Journal. On ne renomme jamais une colonne en silence.
 - **Les conventions sont communes** (§2.1) : fuseau horaire, unités, chemins, noms.
 - **Chaque job a un point d'entrée standard** (§2.4), donc S peut écrire le DAG sans connaître le code des autres.
 - **Chaque consommatrice vérifie ses entrées** : au début de chaque job, un contrôle de schéma contre `contracts.py` échoue clairement si la table ne respecte pas le contrat.
@@ -74,7 +74,7 @@ On découpe le projet en **trois blocs indépendants**. Chaque bloc a **une seul
 
 ## 2. Contrat entre les blocs
 
-> Valable à partir de la validation de T0.2. Toute modification passe par une PR relue par les consommatrices de la table.
+> Valable à partir de la validation de T0.2. Toute modification est validée par les consommatrices de la table avant le push, et notée dans le Journal.
 
 ### 2.1 Conventions communes
 - **Fuseau horaire :** les dates TLC sont en heure locale de New York sans fuseau. On garde l'heure locale et on fixe partout `spark.sql.session.timeZone = America/New_York`.
@@ -199,8 +199,9 @@ Chaque rendez-vous = 15 min (appel ou message), noté dans le Journal.
 ### Git
 - Branche par tâche : `<prenom>/<ID>-<sujet>` (ex. `manal/T1.3-debezium`).
 - Message de commit qui commence par l'ID : `T1.3: connecteur Debezium trips_2025`.
-- Pull request vers `main`. Une PR qui touche `spark/common/contracts.py` doit être relue par les consommatrices concernées.
-- Chacune ne modifie que les dossiers de son bloc. Si tu dois toucher au bloc d'une autre, tu ouvres une PR et tu la préviens.
+- Pas de pull request (D-08) : quand la tâche est prête, on la fusionne dans `main` en local (`git merge`) puis on pousse. Force push et suppression de `main` interdits (ruleset GitHub).
+- Un changement de `spark/common/contracts.py` est validé par les consommatrices concernées (message ou appel) **avant** le push.
+- Chacune ne modifie que les dossiers de son bloc. Si tu dois toucher au bloc d'une autre, tu la préviens et tu attends son accord avant de pousser.
 - Jamais de données, de `.env` ni de sel dans Git.
 
 ### Dossiers par bloc
@@ -211,9 +212,9 @@ Chaque rendez-vous = 15 min (appel ou message), noté dans le Journal.
 ### Comment laisser une trace (obligatoire)
 Quand tu commences ou finis une tâche :
 1. Mets à jour son **statut** dans le tableau de bord (§5) **et** dans le bloc de la tâche (§6).
-2. Remplis la ligne `Trace` du bloc : date, qui, commit ou PR, ce qu'il faut savoir.
+2. Remplis la ligne `Trace` du bloc : date, qui, commit, ce qu'il faut savoir.
 3. Ajoute une ligne en bas du **Journal** (§11), sans jamais modifier les lignes déjà écrites :
-   `- AAAA-MM-JJ · Prénom · ID · statut · commit/PR · note courte`
+   `- AAAA-MM-JJ · Prénom · ID · statut · commit · note courte`
 
 ### Règle de réattribution (validée par le trinôme)
 - Une tâche sans trace **48 h après sa date de début** est signalée dans le Journal (`⚠️ relance`).
@@ -229,8 +230,8 @@ Quand tu commences ou finis une tâche :
 | ID | Tâche | Resp. | Début | Échéance | Travaille sur | Statut |
 |---|---|---|---|---|---|---|
 | **Phase 0 — Fondations (06–08/12)** | | | | | | |
-| T0.1 | Créer le repo, inviter H et S, protéger `main` | M | 06/12 | 06/12 | — | ⬜ |
-| T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | ⬜ |
+| T0.1 | Créer le repo, inviter H et S, protéger `main` | M | 06/12 | 06/12 | — | ✅ |
+| T0.2 | Contrat : `spark/common/contracts.py` + §2, relu par H et S | M | 06/12 | 07/12 | — | 🔄 en relecture par H et S |
 | T0.3 | Script de téléchargement des données TLC + zones | M | 06/12 | 07/12 | — | ⬜ |
 | T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ⬜ |
 | T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ⬜ |
@@ -282,15 +283,22 @@ Quand tu commences ou finis une tâche :
 
 ### Phase 0 — Fondations
 
-#### T0.1 — Repo — M — ⬜
-- **Quoi :** créer le repo GitHub, pousser ce squelette, inviter H et S, protéger `main` (PR obligatoire).
+#### T0.1 — Repo — M — ✅
+- **Quoi :** créer le repo GitHub, pousser ce squelette, inviter H et S, protéger `main` (force push et suppression interdits ; pas de PR, cf. D-08).
 - **Fini quand :** H et S ont accès et ont cloné.
-- **Trace :**
+- **Trace :** 2026-12-06 · Manal · ✅ · commit `5f04153` (squelette + tasks.md) poussé sur `main` · H et S invitées · dépôt rendu public pour activer la protection · ruleset sur `main` (force push et suppression interdits ; exigence de PR retirée, D-08). Numéros de tâche corrigés dans `.env.example` et le README sur la branche `manal/T0.2-contrat`.
 
-#### T0.2 — Contrat — M — ⬜
-- **Quoi :** traduire le §2 en code dans `spark/common/contracts.py` : un `StructType` par table, les chemins, et une fonction `check_schema(df, table)` qui lève une erreur claire si le schéma ne correspond pas. H et S relisent la PR.
-- **Fini quand :** PR fusionnée avec l'accord de H et S (ou validée d'office le 07/12 à midi, cf. R0).
-- **Trace :**
+#### T0.2 — Contrat — M — 🔄
+- **Quoi :** traduire le §2 en code dans `spark/common/contracts.py` : un `StructType` par table, les chemins, et une fonction `check_schema(df, table)` qui lève une erreur claire si le schéma ne correspond pas. H et S relisent la branche `manal/T0.2-contrat` sur GitHub.
+- **Fini quand :** branche fusionnée dans `main` avec l'accord de H et S (ou validée d'office le 07/12 à midi, cf. R0).
+- **Questions ouvertes** (réponses de H et S attendues avant le 07/12 midi ; en attendant, `contracts.py` applique la proposition) :
+  1. `gold.model_versions` (H) : nullabilité non précisée. Proposition : `mae_test`, `rmse_test`, `f1_test`, `pr_auc_test` nullables, le reste non nul.
+  2. `dim.zones` : nullabilité non précisée. Proposition : `zone_id` non nul, `borough`, `zone`, `service_zone` nullables (« Unknown » / « N/A » pour 264–265).
+  3. `dim.zones` : chemin non précisé (`dim` n'est pas une couche). Proposition : `lakehouse/dim/zones` ; autre option : `lakehouse/silver/zones`.
+  4. `trip_id` (§2.1) : pas de séparateur, `vendor_id` nullable (`concat` avec null → null), format des timestamps non fixé. Proposition : `concat_ws("|", ...)`, `coalesce(vendor_id, "")`, timestamps `yyyy-MM-dd HH:mm:ss` (impact T1.1).
+  5. `timestamp` : les Parquet TLC sont lus en `timestamp_ntz`. Proposition : le contrat impose `TimestampType`, cast en Silver ; à écrire au §2.1.
+  6. `gold.monitoring_hourly.alert` (H) : non nul alors que `mae` peut être null. Proposition : `alert = false` si `mae` est null.
+- **Trace :** 2026-12-06 · Manal · 🔄 en relecture par H et S · branche `manal/T0.2-contrat`, commit `T0.2: contrat des tables` · `spark/common/contracts.py` (6 schémas, chemins, `check_schema` avec option `check_nulls`) + `spark/common/test_contracts.py` (11 tests verts, Python 3.11, pyspark 3.5.10, Java 17 et 21). 6 questions ouvertes ci-dessus.
 
 #### T0.3 — Téléchargement des données — M — ⬜
 - **Quoi :** `scripts/download_data.sh` récupère `yellow_tripdata_2024-10/11/12` et `2025-01/02` (Parquet) + `taxi_zone_lookup.csv` dans `data/raw/`. Si un fichier est inaccessible : générateur reproductible (avec l'accord du prof).
@@ -521,6 +529,7 @@ Quand tu commences ou finis une tâche :
 | D-05 | Features et règles de nettoyage | (rempli par H en T0.6) | | ⬜ |
 | D-06 | Seuil métier de MAE | (fixé par H en T3.3, ex. MAE de test × 1,3) | | ⬜ |
 | D-07 | Jobs streaming | Les jobs continus (rejeu, Bronze/Silver streaming, scoring) tournent comme services Docker ; Airflow orchestre les étapes batch | | ⬜ à valider |
+| D-08 | Pull requests | Pas de PR : chaque tâche est fusionnée dans `main` en local puis poussée. Les changements de contrat sont validés par les consommatrices (message ou appel) avant le push et notés dans le Journal. `main` reste protégée contre le force push et la suppression | Manal, 06/12 | ✅ |
 
 ---
 
@@ -552,7 +561,13 @@ Quand tu commences ou finis une tâche :
 ## 11. Journal (append-only)
 
 > Une ligne par événement, la plus récente en bas. On n'édite pas les anciennes lignes.
-> Format : `- AAAA-MM-JJ · Prénom · ID · statut · commit/PR · note`
+> Format : `- AAAA-MM-JJ · Prénom · ID · statut · commit · note`
 
 - 2026-12-06 · Manal · — · 🔄 · — · création du repo et de tasks.md
 - 2026-12-06 · Manal · D-00 · ✅ · — · nouvelle répartition en trois blocs indépendants reliés par un contrat de tables
+- 2026-12-06 · Manal · T0.2 · 🔄 · — · début du contrat (`spark/common/contracts.py`)
+- 2026-12-06 · Manal · T0.2 · 🔄 en relecture par H et S · manal/T0.2-contrat · `contracts.py` + tests poussés sur la branche, 6 questions ouvertes envoyées à H et S (bloc T0.2)
+- 2026-12-06 · Manal · R0 · 🔄 · manal/T0.2-contrat · contrat poussé ; sans retour, validé tel quel le 07/12 midi
+- 2026-12-06 · Manal · T0.1 · 🔄 · 5f04153 · repo poussé, H et S invitées ; protection de `main` à faire ; numéros de tâche corrigés dans `.env.example` et le README
+- 2026-12-06 · Manal · T0.1 · ✅ · ruleset 28870427 · dépôt public, `main` protégée : force push et suppression interdits
+- 2026-12-06 · Manal · D-08 · ✅ · — · pas de pull request : fusion locale dans `main` puis push ; contrat validé par message avant push (§1, §2, §4 mis à jour)
