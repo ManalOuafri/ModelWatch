@@ -263,7 +263,7 @@ Quand tu commences ou finis une tâche :
 | T2.3 | Modèle 1 réentraîné sur Silver réel → registre MLflow | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | ⬜ |
 | T2.4 | Scoring streaming → `gold.predictions` | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | ⬜ |
 | T2.5 | Monitoring horaire réel → `gold.monitoring_hourly`, `gold.model_versions` | H | 10/12 | 10/12 | son bloc | ⬜ |
-| T2.6 | Modèle 2 (classification) + gestion du déséquilibre (D-03) | H | 10/12 | 11/12 | son bloc | ⬜ |
+| T2.6 | Modèle 2 (classification) + gestion du déséquilibre (D-03) | H | 10/12 | 11/12 | son bloc | ✅ |
 | T2.7 | Cube Spark SQL + 3–4 requêtes d'exemple | H | 11/12 | 11/12 | son bloc | ⬜ |
 | T2.8 | Dashboard Superset (4 KPI → décisions) | S | 09/12 | 11/12 | tables de test → réel | ⬜ |
 | T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | ⬜ |
@@ -426,10 +426,11 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** la dérive est visible après le 05/01/2025.
 - **Trace :**
 
-#### T2.6 — Modèle 2 — H — ⬜
+#### T2.6 — Modèle 2 — H — ✅
 - **Quoi :** classification « MAE > seuil l'heure suivante » sur les fenêtres heure × zone. Traiter le manque de positifs avant 2025 (D-03). Comparer à la règle de seuil. Remplir `risk_score`.
 - **Fini quand :** rappel, précision, F1, PR-AUC comparés à la règle de seuil, et run visible dans MLflow.
-- **Trace :**
+- **Trace :** 2026-12-06 · Hajar · 🔄 · branche `hajar/T2.6-modele2` · commencé en avance (en attendant R2) : historique de monitoring de développement construit depuis les Parquet déc. 2024 – fév. 2025 (`--source raw_all` → `lakehouse/dev/`), `ml/monitoring/risk_features.py`, `ml/training/train_classifier.py`, `risk_score` rempli par `compute_monitoring.py`.
+  2026-12-07 · Hajar · ✅ · branche `hajar/T2.6-modele2`, commit `T2.6: modèle 2 et risk_score` · **Historique** : `duration_gbt-v1` appliqué aux Parquet 04/12/2024–28/02/2025 (10 093 190 trajets → `lakehouse/dev/gold_predictions`, MAE 4,77 déc. / 4,40 janv. / 4,20 fév.) puis `compute_monitoring --source raw_all` (280 736 lignes, `check_schema` OK). **Modèle 2** (`train_classifier.py`) : régression logistique MLlib, 18 features (`ml/monitoring/risk_features.py` : MAE/RMSE/PSI/volume/couverture/valeurs manquantes de l'heure, MAE 1 h et 2 h avant, moyennes 3 h et 24 h, heure suivante), pondération équilibrée, régularisation et seuil de décision choisis sur la validation. **Test (16–28/02/2025, 16 146 fenêtres, 12 % positives)** : règle « alerte maintenant ⇒ alerte ensuite » rappel 0,633 · précision 0,615 · F1 0,624 · PR-AUC 0,640 ; **modèle 2 rappel 0,722 · précision 0,625 · F1 0,670 · PR-AUC 0,726** → **`degradation_lr-v1`** (run `95eadcc885a74eec9d34faaaadbca552`, seuil de décision 0,7). `compute_monitoring.py` remplit `risk_score` dès qu'un `degradation_lr` est enregistré (vérifié : 100 % des lignes, historique et échantillon). À savoir : `risk_score` est un score (pondération des classes, moyenne ≈ 0,6), à comparer au seuil 0,7, pas une probabilité calibrée. **Constat important (§10)** : après le 05/01/2025 la MAE de v1 **baisse** (trajets plus courts, durée médiane 14,6 → 11,5 min) ; la dérive se voit dans le **biais** (−2,1 min en déc. → +2,7 min la semaine du 06/01) et le **PSI** (zone 0 : 0,05 → 0,105), pas dans la MAE.
 
 #### T2.7 — Cube Spark SQL — H — ⬜
 - **Quoi :** vues du cube (dimensions modèle, version, zone, période ; mesures MAE, RMSE, volume, dérive) + 3–4 requêtes d'exemple dont les résultats vont dans `docs/`.
@@ -536,7 +537,7 @@ Quand tu commences ou finis une tâche :
 | D-00 | Répartition | Trois blocs indépendants reliés par un contrat de tables (§1–2), au lieu des rôles de la fiche de proposition | Manal, 06/12 | ✅ |
 | D-01 | Versions de la stack | Branches éprouvées Spark 3.5 / Airflow 2 / MLflow 2 plutôt que Spark 4 / Airflow 3 / MLflow 3 (moins de risque d'API à 7 jours de la livraison) ; GX 1.x (0.18 n'est plus développé). Versions exactes : tableau « Versions figées » ci-dessous et `requirements.txt`. **Aucune image `latest`** | Manal, 06/12 | ✅ |
 | D-02 | Charge en local | Rejeu échantillonné (ex. 10–20 % des trajets 2025) et débit limité ; services ops lancés seulement quand on en a besoin | | ⬜ à trancher |
-| D-03 | Modèle 2 : peu de positifs en 2024 | Fenêtre 1 h **par zone**. Options pour les positifs : entraîner sur une partie de 2025 (avec un test postérieur), baisser le seuil, pondérer les classes | | ⬜ à trancher |
+| D-03 | Modèle 2 : peu de positifs en 2024 | Fenêtre 1 h **par zone** (+ zone 0). **Tranché :** entraînement sur une partie de 2025 avec test postérieur (train 04/12/2024–02/02/2025, validation → 15/02, test → 28/02, sur un historique de monitoring de développement construit depuis les Parquet bruts) **et** pondération équilibrée des classes ; cible définie seulement si l'heure suivante a ≥ 10 durées connues (sinon bruit). Constat : avec le seuil provisoire (5,98 min), les positifs ne sont pas rares (12–14 % des fenêtres) | Hajar, 07/12 | ✅ |
 | D-04 | Outil de catalogue | Proposition : catalogue YAML versionné (`governance/catalog.yml`) généré à partir du contrat + page HTML ; OpenMetadata/DataHub trop lourds en local | | ⬜ à trancher |
 | D-05 | Features et règles de nettoyage | **Features du modèle 1, toutes connues au départ** ; agrégats calculés sur la période d'entraînement seulement : `hour`, `dow`, `is_weekend`, `is_holiday`, `passenger_count_f` (1–6, sinon −1 = inconnu), `vendor_id`, médiane de durée par paire de zones, par paire × tranche de 3 h et par zone de départ/arrivée (repli zone puis global sous 30 trajets), distance médiane par paire, log du nombre de trajets de la paire. **Exclues** : `trip_distance` (connue à l'arrivée : fuite ; remplacée par la distance médiane de la paire), montants, `payment_type`, `dropoff_ts`. Filtre d'entraînement dans `ml/` : distance = 0 exclue (1,2 %) ; le scoring note tous les trajets de Silver. **Règles de nettoyage pour Silver/GE** : `montant_negatif` **confirmée** (86,5 % des montants négatifs ont un jumeau exact à +x $ ; les 12 % sans jumeau, 0,2 % des trajets, sont des remboursements isolés : perte acceptée) ; règles existantes confirmées ; **2 nouvelles proposées à M** : `vitesse_aberrante` (> 80 mph, 929 lignes, 0,01 %) et `trajet_immobile` (durée > 60 min et < 1 mph, 3 852 lignes, 0,04 %) ; pas de règle sur `passenger_count`, les zones 264/265 ou la distance nulle (traités côté modèle). Baseline paire de zones sur déc. 2024 : MAE 5,66 min. Détails et chiffres : `ml/training/exploration_2024.md` | Hajar, 06/12 | ✅ features · règles proposées à M |
 | D-06 | Seuil métier de MAE | (fixé par H en T3.3, ex. MAE de test × 1,3) | | ⬜ |
@@ -587,7 +588,7 @@ Quand tu commences ou finis une tâche :
 
 | Date | Tâche / bloc | Problème | Responsable | Résolu ? |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-07 | T3.3, T2.9, D-06 (H, S) | Sur les vraies données, la MAE de `duration_gbt-v1` **ne monte pas** après le 05/01/2025 (4,77 min en déc. → 4,40 en janv.) : le péage raccourcit les trajets, le modèle passe de −2,1 à +2,7 min de biais. Une alerte « MAE > seuil » ne se déclenchera pas sur la semaine du 05/01 (critère de T2.9, scénario de démo). La dérive est visible dans le PSI (×2) et le biais. Pistes : alerter aussi sur le PSI et/ou ajouter une colonne `bias` à `gold.monitoring_hourly` (changement de contrat, à valider par M et S) | Hajar | ⬜ |
 
 ---
 
@@ -622,3 +623,6 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Hajar · T1.7 · ✅ · hajar/T1.7-modele1 · `duration_gbt-v1` dans le registre MLflow local : MAE test 4,60 min contre 5,39 pour la baseline par paire de zones (−14,7 %, déc. 2024) ; aussi entraîné sur l'échantillon (−11,3 %)
 - 2026-12-06 · Hajar · T1.8 · 🔄 · — · début du scoring et du monitoring batch (branche `hajar/T1.8-scoring-monitoring`)
 - 2026-12-06 · Hajar · T1.8 · ✅ · hajar/T1.8-scoring-monitoring · `gold.predictions` et `gold.monitoring_hourly` sur l'échantillon (`lakehouse/sample/gold_*`), `check_schema` OK, idempotents ; S : étape « Scoring batch » à ajouter au DAG si M valide le §2.4 ; seuil d'alerte provisoire 5,98 min
+- 2026-12-06 · Hajar · T2.6 · 🔄 · — · début du modèle 2 en avance, en attendant R2 (branche `hajar/T2.6-modele2`)
+- 2026-12-07 · Hajar · D-03 · ✅ · hajar/T2.6-modele2 · modèle 2 entraîné sur une partie de 2025 (test postérieur) + pondération des classes ; cible si ≥ 10 durées connues l'heure suivante
+- 2026-12-07 · Hajar · T2.6 · ✅ · hajar/T2.6-modele2 · `degradation_lr-v1` bat la règle de seuil (F1 0,670 contre 0,624, PR-AUC 0,726 contre 0,640) ; `risk_score` rempli dans `gold.monitoring_hourly` ; **⚠️ M, S : la MAE ne monte pas après le 05/01/2025, la dérive se voit dans le PSI et le biais (§10)**

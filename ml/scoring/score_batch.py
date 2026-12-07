@@ -7,7 +7,8 @@ note les trajets et écrit `gold.predictions` au format du contrat (§2.3).
   - predicted_min est borné à [1, 180] min, l'intervalle des durées valides de Silver ;
   - en batch la durée réelle est connue : actual_min = duration_min, abs_error_min = |écart| ;
   - écriture par MERGE sur (trip_id, model_version) : relancer ne double rien ;
-  - depuis l'échantillon, la table va dans lakehouse/sample/gold_predictions (ml/data.py).
+  - depuis l'échantillon, la table va dans lakehouse/sample/gold_predictions, depuis les
+    Parquet bruts dans lakehouse/dev/gold_predictions (ml/data.py).
 Le scoring continu des trajets 2025 est fait par ml/scoring/score_stream.py (T2.4).
 
 Lancement (conteneur Spark) :
@@ -34,7 +35,8 @@ MIN_PREDICTION, MAX_PREDICTION = 1.0, 180.0
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Scoring batch du modèle 1 -> gold.predictions")
-    p.add_argument("--source", choices=[s for s in SOURCES if s != "raw"], default="auto")
+    p.add_argument("--source", choices=SOURCES, default="auto",
+                   help="raw / raw_all : Parquet bruts -> historique de développement lakehouse/dev/")
     p.add_argument("--model-version", help="ex. duration_gbt-v1 ; défaut : dernière version du registre")
     p.add_argument("--start", help="premier jour de départ noté (AAAA-MM-JJ, inclus)")
     p.add_argument("--end", help="dernier jour de départ noté (AAAA-MM-JJ, inclus)")
@@ -45,11 +47,7 @@ def main() -> int:
     spark.sparkContext.setLogLevel("WARN")
     mlflow = setup_mlflow()
 
-    trips, source, path = load_trips(spark, args.source)
-    if args.start:
-        trips = trips.filter(F.col("pickup_date") >= F.lit(args.start))
-    if args.end:
-        trips = trips.filter(F.col("pickup_date") <= F.lit(args.end))
+    trips, source, path = load_trips(spark, args.source, args.start, args.end)
     ref = resolve_model(mlflow, args.model_version)
     log("score_batch", f"source={source} ({path}) · modèle {ref.model_version} (run {ref.run_id})")
 

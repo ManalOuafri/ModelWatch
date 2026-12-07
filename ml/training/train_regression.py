@@ -52,7 +52,7 @@ from ml.training.features import (
     fit_stats,
     save_stats,
 )
-from ml.data import load_trips
+from ml.data import load_trips, split_days
 from ml.monitoring.psi import ARTIFACT as PSI_ARTIFACT
 from ml.monitoring.psi import build_reference, save_reference
 from ml.registry import REGISTERED_MODEL, dfs_tmpdir, setup_mlflow
@@ -80,20 +80,8 @@ def log(msg: str) -> None:
 
 
 def split_dates(df: DataFrame, train_end: str | None, val_end: str | None) -> tuple[date, date, date, date]:
-    """Bornes (incluses) du train et de la validation, par jours entiers.
-
-    Par défaut : 70 % des jours pour le train, 15 % pour la validation, 15 % pour le test
-    (au moins un jour chacun). Ex. échantillon de 7 jours : 5 / 1 / 1 ; oct.–déc. : 64 / 14 / 14.
-    """
-    days = sorted(r.pickup_date for r in df.select("pickup_date").distinct().collect())
-    if len(days) < 3:
-        raise ValueError(f"au moins 3 jours de données nécessaires, {len(days)} trouvés")
-    n_eval = max(1, round(0.15 * len(days)))
-    t_end = date.fromisoformat(train_end) if train_end else days[len(days) - 2 * n_eval - 1]
-    v_end = date.fromisoformat(val_end) if val_end else days[len(days) - n_eval - 1]
-    if not days[0] <= t_end < v_end < days[-1]:
-        raise ValueError(f"découpage invalide : train ≤ {t_end}, validation ≤ {v_end}, données {days[0]} → {days[-1]}")
-    return days[0], t_end, v_end, days[-1]
+    """Bornes du train et de la validation par jours entiers (règle commune : ml/data.py)."""
+    return split_days([r.pickup_date for r in df.select("pickup_date").distinct().collect()], train_end, val_end)
 
 
 # ---------------------------------------------------------------------------

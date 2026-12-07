@@ -5,7 +5,8 @@ Une ligne par heure × zone de départ × version de modèle, plus la zone 0 (to
   - mae, rmse sur les trajets dont la durée réelle est connue (null s'il n'y en a aucun) ;
   - psi : dérive de la durée réelle par rapport à la référence de la période d'entraînement
     du modèle (ml/monitoring/psi.py ; null si moins de 30 durées connues dans la fenêtre) ;
-  - risk_score : probabilité du modèle 2, null tant qu'il n'existe pas (T2.6) ;
+  - risk_score : probabilité du modèle 2 (dernière version de `degradation_lr`, T2.6) que la MAE
+    dépasse le seuil l'heure suivante ; null tant qu'aucun modèle 2 n'est enregistré ;
   - alert = mae > seuil, false si mae est null (§2.3).
 Seuil : `--threshold`, sinon provisoire = MAE de test de la version × 1,3 (D-06, fixé en T3.3).
 
@@ -28,7 +29,8 @@ from pyspark.sql import functions as F
 
 from ml.data import delta_exists, log, merge_into, output_path, resolve_source, verify_table
 from ml.monitoring.psi import ARTIFACT, hour_bucket, load_reference, psi_by_group
-from ml.registry import download, resolve_model, run_metric, setup_mlflow
+from ml.monitoring.risk_features import build_features
+from ml.registry import CLASSIFIER_MODEL, download, has_model, load_spark_model, resolve_model, run_metric, setup_mlflow
 from spark.common.contracts import ALL_ZONES, check_schema
 from spark.common.session import get_spark
 
@@ -85,10 +87,32 @@ def monitor_version(preds: DataFrame, version: str, threshold: float | None, mlf
     )
 
 
+def add_risk_scores(spark, mlflow, path: str, since: str | None) -> None:
+    """Remplit risk_score avec le modèle 2 (s'il existe) : features calculées sur la table écrite,
+    avec 24 h d'historique avant `since` pour les moyennes glissantes, puis MERGE."""
+    from pyspark.ml.functions import vector_to_array
+
+    if not has_model(mlflow, CLASSIFIER_MODEL):
+        log("compute_monitoring", f"pas de modèle {CLASSIFIER_MODEL} dans le registre : risk_score reste null")
+        return
+    ref = resolve_model(mlflow, None, CLASSIFIER_MODEL)
+    model = load_spark_model(mlflow, ref)
+    table = spark.read.format("delta").load(path)
+    if since:
+        table = table.filter(F.col("window_start") >= F.lit(since).cast("timestamp") - F.expr("INTERVAL 1 DAY"))
+    feats = build_features(table, threshold=0.0, with_label=False)  # seuil inutile sans cible
+    scored = model.transform(feats).withColumn("risk_score", vector_to_array("probability")[1].cast("double"))
+    if since:
+        scored = scored.filter(F.col("window_start") >= F.lit(since).cast("timestamp"))
+    merge_into(spark, scored, TABLE, path, keys=KEYS)
+    log("compute_monitoring", f"risk_score rempli avec {ref.model_version}")
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="Monitoring horaire -> gold.monitoring_hourly")
-    p.add_argument("--source", choices=["auto", "silver", "sample"], default="auto",
-                   help="auto : tables réelles si gold.predictions existe, sinon celles de l'échantillon")
+    p.add_argument("--source", choices=["auto", "silver", "sample", "raw_all"], default="auto",
+                   help="auto : tables réelles si gold.predictions existe, sinon celles de l'échantillon ; "
+                        "raw_all : historique de développement (lakehouse/dev/)")
     p.add_argument("--since", help="ne recalcule que les fenêtres à partir de ce jour (AAAA-MM-JJ)")
     p.add_argument("--threshold", type=float, help="seuil de MAE en minutes (D-06) ; défaut provisoire : mae_test × 1,3")
     args = p.parse_args()
@@ -118,6 +142,7 @@ def main() -> int:
 
     out = output_path(TABLE, source)
     merge_into(spark, hourly, TABLE, out, keys=KEYS)
+    add_risk_scores(spark, mlflow, out, args.since)
 
     s = hourly.agg(
         F.count("*").alias("rows"),
