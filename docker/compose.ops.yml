@@ -1,0 +1,206 @@
+# Services ops ModelWatch (bloc S, T0.7) : Airflow, MLflow, Superset, Grafana.
+# Versions : D-01 dans tasks.md. Démarre seul (son propre PostgreSQL de métadonnées),
+# avec ou sans le socle (compose.core.yml). Depuis la racine du repo :
+#
+#   docker compose -f docker/compose.ops.yml up -d --build          # tout
+#   docker compose -f docker/compose.ops.yml up -d --build mlflow   # un seul service (D-02 : économiser la RAM)
+#   docker compose -f docker/compose.ops.yml ps                     # état et santé
+#   docker compose -f docker/compose.ops.yml down                   # arrêt (les volumes restent)
+#
+# Prérequis : .env à la racine (copie de .env.example) avec POSTGRES_USER, POSTGRES_PASSWORD,
+# AIRFLOW_ADMIN_PASSWORD, AIRFLOW_SECRET_KEY, SUPERSET_SECRET_KEY, SUPERSET_ADMIN_PASSWORD,
+# GRAFANA_ADMIN_PASSWORD. Comptes admin : utilisateur `admin`, mot de passe de .env.
+#
+# Interfaces sur la machine hôte :
+#   Airflow  http://localhost:8080 · MLflow http://localhost:5050 (5000 est pris par AirPlay sur macOS)
+#   Superset http://localhost:8088 · Grafana http://localhost:3000 · PostgreSQL ops localhost:5434
+# Dans le réseau Docker `modelwatch` : airflow-webserver:8080 · mlflow:5000 · superset:8088 ·
+#   grafana:3000 · ops-postgres:5432 (bases airflow, mlflow, superset et modelwatch)
+#   -> pour les jobs de H dans les conteneurs Spark : MLFLOW_TRACKING_URI=http://mlflow:5000
+
+name: modelwatch-ops
+
+x-env: &env
+  env_file:
+    - path: ../.env
+      required: true
+
+x-airflow: &airflow
+  <<: *env
+  image: apache/airflow:2.11.2-python3.11
+  user: "${AIRFLOW_UID:-50000}:0"
+  group_add:
+    - "${DOCKER_GID:-0}" # accès au socket Docker (Linux : `stat -c %g /var/run/docker.sock`)
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    # Valeurs calculées depuis .env au démarrage de chaque processus Airflow (secrets hors du compose).
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: "python /opt/ops/db_url.py airflow"
+    AIRFLOW__WEBSERVER__SECRET_KEY_CMD: "printenv AIRFLOW_SECRET_KEY"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+    AIRFLOW_UID: "${AIRFLOW_UID:-50000}"
+    # Pour le DAG (T1.9) : mêmes chemins que dans les conteneurs Spark du socle.
+    MODELWATCH_HOME: /opt/modelwatch
+    LAKEHOUSE_ROOT: /opt/modelwatch/lakehouse
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    SPARK_MASTER_CONTAINER: modelwatch-core-spark-master-1 # jobs lancés par `docker exec` (T0.5)
+  volumes:
+    - ../airflow/dags:/opt/airflow/dags
+    - ../airflow/logs:/opt/airflow/logs # ignoré par Git
+    - ./ops/db_url.py:/opt/ops/db_url.py:ro
+    - ..:/opt/modelwatch # le repo : scripts/, data/, lakehouse/ (download_data.sh, publication)
+    - /var/run/docker.sock:/var/run/docker.sock # docker exec dans spark-master (T1.9)
+  restart: unless-stopped
+
+services:
+  # ---------------------------------------------------------------- métadonnées
+  ops-postgres:
+    <<: *env
+    image: postgres:16.16
+    ports:
+      - "5434:5432" # 5433 = PostgreSQL du socle
+    volumes:
+      - opspgdata:/var/lib/postgresql/data
+      - ./ops/postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- MLflow
+  mlflow:
+    <<: *env
+    build: ./ops/mlflow
+    image: modelwatch/mlflow:2.22.4
+    depends_on:
+      ops-postgres:
+        condition: service_healthy
+    # Runs et registre dans PostgreSQL, artefacts sur un volume, servis par MLflow lui-même
+    # (--serve-artifacts) : les clients (Spark, Airflow) n'ont pas besoin d'accès au volume.
+    command:
+      - sh
+      - -c
+      - >-
+        exec mlflow server
+        --backend-store-uri "$$(python /opt/ops/db_url.py mlflow postgresql)"
+        --artifacts-destination /mlartifacts --serve-artifacts
+        --host 0.0.0.0 --port 5000 --workers 2
+    ports:
+      - "5050:5000"
+    volumes:
+      - mlartifacts:/mlartifacts
+      - ./ops/db_url.py:/opt/ops/db_url.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- Airflow
+  airflow-init:
+    <<: *airflow
+    user: "0:0" # crée et donne les droits sur airflow/logs/
+    entrypoint: ["/bin/bash", "/opt/ops/airflow-init.sh"]
+    volumes:
+      - ../airflow/dags:/opt/airflow/dags
+      - ../airflow/logs:/opt/airflow/logs
+      - ./ops/db_url.py:/opt/ops/db_url.py:ro
+      - ./ops/airflow/init.sh:/opt/ops/airflow-init.sh:ro
+    depends_on:
+      ops-postgres:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow
+    command: webserver
+    ports:
+      - "8080:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "-s", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 30s
+      timeout: 20s
+      retries: 10
+      start_period: 30s
+
+  # ---------------------------------------------------------------- Superset
+  superset-init:
+    <<: *env
+    build: ./ops/superset
+    image: modelwatch/superset:4.1.4
+    entrypoint: ["/bin/bash", "/app/docker-init/init.sh"]
+    volumes:
+      - ./ops/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+      - ./ops/superset/init.sh:/app/docker-init/init.sh:ro
+    depends_on:
+      ops-postgres:
+        condition: service_healthy
+    restart: "no"
+
+  superset:
+    <<: *env
+    image: modelwatch/superset:4.1.4 # construite par superset-init
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./ops/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "-s", "http://localhost:8088/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- Grafana
+  grafana:
+    <<: *env
+    image: grafana/grafana:12.4.16
+    # Mot de passe admin lu dans .env (pris en compte au 1er démarrage seulement : ensuite il est
+    # dans le volume ; pour le changer : `docker compose ... exec grafana grafana cli admin reset-admin-password`).
+    entrypoint: ["/bin/sh", "-c", "export GF_SECURITY_ADMIN_PASSWORD=\"$$GRAFANA_ADMIN_PASSWORD\"; exec /run.sh"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: America/New_York
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  opspgdata:
+  mlartifacts:
+  grafana-data:
+
+# Même réseau que docker/compose.core.yml (bloc M) : déclaré par son nom, sans `external`,
+# pour que chacun des deux compose puisse démarrer seul.
+networks:
+  default:
+    name: modelwatch

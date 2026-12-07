@@ -243,8 +243,8 @@ Quand tu commences ou finis une tâche :
 | T0.4 | Figer les versions de la stack (D-01) | M | 07/12 | 07/12 | — | ✅ |
 | T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ✅ |
 | T0.6 | Exploration des données 2024 + choix des features (D-05) | H | 07/12 | 08/12 | Parquet bruts | ✅ |
-| T0.7 | `docker/compose.ops.yml` : Airflow, MLflow, Superset, Grafana | S | 07/12 | 08/12 | D-01 | ⬜ |
-| T0.8 | Générateur de tables de test `gold.*` à partir du contrat | S | 07/12 | 08/12 | contrat | ⬜ |
+| T0.7 | `docker/compose.ops.yml` : Airflow, MLflow, Superset, Grafana | S | 07/12 | 08/12 | D-01 | 🔄 |
+| T0.8 | Générateur de tables de test `gold.*` à partir du contrat | S | 07/12 | 08/12 | contrat | 🔄 |
 | **Phase 1 — Chacune dans son bloc (07–09/12)** | | | | | | |
 | T1.1 | Module partagé `spark/common` (nettoyage, `duration_min`, `trip_id`, contrôle de schéma) | M | 07/12 | 08/12 | contrat | ✅ |
 | T1.2 | Échantillon `sample/silver_trips` (1 semaine d'oct. 2024) | M | 08/12 | 08/12 | T1.1 (son bloc) | ✅ |
@@ -329,15 +329,15 @@ Quand tu commences ou finis une tâche :
 - **Trace :** 2026-12-06 · Hajar · 🔄 · branche `hajar/T0.6-exploration` · environnement installé (venv : 32 tests verts ; `.env` ; données téléchargées) ; script `ml/training/explore_2024.py` sur les Parquet oct.–déc. 2024.
   2026-12-06 · Hajar · ✅ · branche `hajar/T0.6-exploration`, commit `T0.6: exploration 2024 et features (D-05)` · `ml/training/explore_2024.py` (réutilise `spark/common/cleaning.py`) sur les 11 148 511 lignes d'oct.–déc. 2024 ; résultats dans `ml/training/exploration_2024.md` ; D-05 rempli. Chiffres clés : 97,18 % de lignes valides ; durée médiane 13,9 min (p99 73 min) ; la paire de zones porte l'essentiel du signal (MAE déc. : 10,01 constante → 5,66 paire → 5,19 paire × heure) ; 97,6 % des trajets de déc. ont une paire avec au moins 30 trajets d'entraînement. **Pour M (T1.5)** : `montant_negatif` confirmée ; 2 règles proposées, `vitesse_aberrante` et `trajet_immobile` (D-05) ; `passenger_count` null pour 10 % des lignes (mêmes lignes que `RatecodeID` null), à ne pas rejeter.
 
-#### T0.7 — Compose ops — S — ⬜
+#### T0.7 — Compose ops — S — 🔄
 - **Quoi :** `docker/compose.ops.yml` : Airflow, MLflow (backend PostgreSQL, artefacts sur volume), Superset, Grafana, sur le réseau `modelwatch`. Ce fichier doit pouvoir démarrer **seul** (avec son propre Postgres de métadonnées si besoin) pour que S ne dépende pas de T0.5.
 - **Fini quand :** les quatre interfaces s'ouvrent, et leurs URL sont notées dans le README (mots de passe dans `.env`).
-- **Trace :**
+- **Trace :** 2026-12-07 · Salma · 🔄 · branche `salma/T0.7-compose-ops` · projet compose `modelwatch-ops`, réseau `modelwatch` : `ops-postgres` (16.16, propre au compose, bases `airflow`, `mlflow`, `superset` créées au 1er démarrage par `docker/ops/postgres/init-databases.sh`, + `modelwatch`), `mlflow` (2.22.4 + psycopg2, runs/registre dans PostgreSQL, artefacts sur le volume `mlartifacts` servis par `--serve-artifacts`), Airflow 2.11.2 (`airflow-init` puis `webserver` + `scheduler`, LocalExecutor, exemples désactivés, socket Docker monté pour `docker exec` dans `spark-master`, repo monté dans `/opt/modelwatch`), Superset 4.1.4 (+ psycopg2, `superset-init` puis `superset`, `docker/ops/superset/superset_config.py`), Grafana 12.4.16. Secrets uniquement dans `.env` : URL des bases construites par `docker/ops/db_url.py` (mot de passe encodé), `AIRFLOW_SECRET_KEY` ajouté à `.env.example`. Ports hôte : Airflow 8080, MLflow **5050** (5000 = AirPlay sur macOS), Superset 8088, Grafana 3000, PostgreSQL ops 5434. URL et comptes dans le README. `docker compose config` OK ; reste à vérifier : les 4 interfaces s'ouvrent. À savoir : pour H, `MLFLOW_TRACKING_URI=http://mlflow:5000` depuis les conteneurs Spark (les runs de `mlruns/` local ne sont pas repris automatiquement) ; ajout de `psycopg2-binary==2.9.10` dans les images MLflow et Superset (D-01) ; sous Linux, `AIRFLOW_UID` et `DOCKER_GID` (README).
 
-#### T0.8 — Tables de test — S — ⬜
+#### T0.8 — Tables de test — S — 🔄
 - **Quoi :** `scripts/mock_gold.py` génère `gold.predictions`, `gold.monitoring_hourly` et `gold.model_versions` **à partir des schémas de `contracts.py`**, avec des valeurs réalistes (une hausse de MAE et de PSI après le 05/01/2025 pour tester les alertes).
 - **Fini quand :** les tables de test passent `check_schema`.
-- **Trace :**
+- **Trace :** 2026-12-07 · Salma · 🔄 · branche `salma/T0.8-mock-gold` · `scripts/mock_gold.py` → `lakehouse/mock/gold_predictions`, `gold_monitoring_hourly`, `gold_model_versions` (jamais `lakehouse/gold/`). Colonnes et types pris dans `contracts.py`, chaque table relue puis `check_schema(..., check_nulls=True)`. Période 01/12/2024–28/02/2025, 20 zones (Manhattan + JFK, LaGuardia). `gold.monitoring_hourly` agrégée depuis les prédictions (comme `compute_monitoring.py`, + zone 0) ; PSI et `risk_score` simulés ; `alert` = MAE > 5,98 (seuil provisoire de H), `false` si MAE null. Versions : `duration_gbt-v1` production, `duration_gbt-v2` candidate (scorée à partir du 20/01/2025), `duration_rf-v1` retired, `degradation_lr-v1` production. Aléa = hachage de clés fixes : relancer donne exactement les mêmes tables (vérifié). Résultat : 1 045 462 prédictions, 65 482 lignes de monitoring, 4 versions ; zone 0 de v1 : MAE 4,49 / PSI 0,05 avant le 05/01, MAE 6,70 / PSI 0,35 après (1 223 h en alerte sur 1 320) ; v2 : MAE 4,27 ; 19 616 cases zone × heure à moins de 10 trajets (test du masquage T1.10) ; durées inconnues sur les 3 dernières heures (coverage < 1). Testé en Parquet (même code) ; reste à lancer en Delta dans le conteneur Spark. À savoir : volontairement, la MAE monte après le 05/01 pour tester les alertes, alors que H constate le contraire sur les vraies données (§10).
 
 ### Phase 1 — Chacune dans son bloc
 
@@ -626,3 +626,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-06 · Hajar · T2.6 · 🔄 · — · début du modèle 2 en avance, en attendant R2 (branche `hajar/T2.6-modele2`)
 - 2026-12-07 · Hajar · D-03 · ✅ · hajar/T2.6-modele2 · modèle 2 entraîné sur une partie de 2025 (test postérieur) + pondération des classes ; cible si ≥ 10 durées connues l'heure suivante
 - 2026-12-07 · Hajar · T2.6 · ✅ · hajar/T2.6-modele2 · `degradation_lr-v1` bat la règle de seuil (F1 0,670 contre 0,624, PR-AUC 0,726 contre 0,640) ; `risk_score` rempli dans `gold.monitoring_hourly` ; **⚠️ M, S : la MAE ne monte pas après le 05/01/2025, la dérive se voit dans le PSI et le biais (§10)**
+- 2026-12-07 · Salma · T0.7 · 🔄 · salma/T0.7-compose-ops · `docker/compose.ops.yml` (Airflow, MLflow, Superset, Grafana + PostgreSQL de métadonnées), démarre seul ; URL dans le README ; **H : MLflow sur `http://mlflow:5000` depuis les conteneurs Spark (`http://localhost:5050` depuis l'hôte)**
+- 2026-12-07 · Salma · T0.8 · 🔄 · salma/T0.8-mock-gold · `scripts/mock_gold.py` : tables de test `gold.*` dans `lakehouse/mock/`, au format du contrat, avec dérive simulée à partir du 05/01/2025
