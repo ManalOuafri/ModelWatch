@@ -1,7 +1,8 @@
 """Accès à MLflow commun aux jobs du bloc H : suivi, registre, artefacts (T1.7, T1.8).
 
 Adresse : variable MLFLOW_TRACKING_URI (serveur de S), sinon dossier local `mlruns/` (§2.1).
-Versions : `duration_gbt-v<n>` = version <n> du modèle `duration_gbt` du registre (§2.1).
+Versions : `<nom>-v<n>` = version <n> du modèle <nom> du registre (§2.1) : `duration_gbt` (modèle 1,
+régression de la durée) et `degradation_lr` (modèle 2, risque de dégradation).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from spark.common.contracts import lakehouse_root
 
 REGISTERED_MODEL = "duration_gbt"
+CLASSIFIER_MODEL = "degradation_lr"
 
 
 def setup_mlflow(experiment: str | None = None):
@@ -35,26 +37,32 @@ def dfs_tmpdir() -> str:
 
 @dataclass(frozen=True)
 class ModelRef:
+    name: str           # nom dans le registre, ex. duration_gbt
     model_version: str  # ex. duration_gbt-v1 (valeur écrite dans les tables Gold)
     number: str         # ex. 1 (version du registre)
     run_id: str
 
 
-def resolve_model(mlflow, version: str | None = None) -> ModelRef:
-    """`duration_gbt-v1`, `1` ou None (dernière version du registre) -> ModelRef."""
+def resolve_model(mlflow, version: str | None = None, name: str = REGISTERED_MODEL) -> ModelRef:
+    """`<nom>-v1`, `1` ou None (dernière version du registre) -> ModelRef."""
     client = mlflow.tracking.MlflowClient()
     if version is None:
-        versions = client.search_model_versions(f"name='{REGISTERED_MODEL}'")
+        versions = client.search_model_versions(f"name='{name}'")
         if not versions:
-            raise RuntimeError(f"aucune version de {REGISTERED_MODEL} dans le registre : lancer train_regression.py")
+            raise RuntimeError(f"aucune version de {name} dans le registre")
         number = str(max(int(v.version) for v in versions))
     else:
-        m = re.fullmatch(rf"(?:{REGISTERED_MODEL}-v)?(\d+)", version)
+        m = re.fullmatch(rf"(?:{re.escape(name)}-v)?(\d+)", version)
         if not m:
-            raise ValueError(f"version invalide : {version!r} (attendu {REGISTERED_MODEL}-v<n> ou <n>)")
+            raise ValueError(f"version invalide : {version!r} (attendu {name}-v<n> ou <n>)")
         number = m.group(1)
-    mv = client.get_model_version(REGISTERED_MODEL, number)
-    return ModelRef(f"{REGISTERED_MODEL}-v{number}", number, mv.run_id)
+    mv = client.get_model_version(name, number)
+    return ModelRef(name, f"{name}-v{number}", number, mv.run_id)
+
+
+def has_model(mlflow, name: str) -> bool:
+    """Vrai si le registre contient au moins une version de `name`."""
+    return bool(mlflow.tracking.MlflowClient().search_model_versions(f"name='{name}'"))
 
 
 def download(mlflow, run_id: str, artifact_path: str) -> str:
@@ -64,7 +72,7 @@ def download(mlflow, run_id: str, artifact_path: str) -> str:
 
 
 def load_spark_model(mlflow, ref: ModelRef):
-    return mlflow.spark.load_model(f"models:/{REGISTERED_MODEL}/{ref.number}", dfs_tmpdir=dfs_tmpdir())
+    return mlflow.spark.load_model(f"models:/{ref.name}/{ref.number}", dfs_tmpdir=dfs_tmpdir())
 
 
 def run_metric(mlflow, run_id: str, name: str) -> float | None:
