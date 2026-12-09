@@ -39,6 +39,7 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from ml.data import delta_exists, log as _log, output_path, split_days
+from ml.model_versions import sync_model_versions
 from ml.monitoring.risk_features import FEATURE_COLUMNS, LABEL, MIN_TRIPS_LABEL, RULE_PREDICTION, RULE_SCORE, build_features
 from ml.registry import CLASSIFIER_MODEL, dfs_tmpdir, resolve_model, run_metric, setup_mlflow
 from spark.common.contracts import check_schema
@@ -206,6 +207,7 @@ def main() -> int:
             version = f"{CLASSIFIER_MODEL}-v{info.registered_model_version}"
             mlflow.set_tag("model_version", version)
             log(f"modèle enregistré : {version} (run {run.info.run_id})")
+    sync_model_versions(spark, mlflow, source)
 
     log(f"terminé en {time.time() - t0:.0f} s")
     spark.stop()

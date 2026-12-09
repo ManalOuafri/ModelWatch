@@ -53,6 +53,7 @@ from ml.training.features import (
     save_stats,
 )
 from ml.data import load_trips, split_days
+from ml.model_versions import sync_model_versions
 from ml.monitoring.psi import ARTIFACT as PSI_ARTIFACT
 from ml.monitoring.psi import build_reference, save_reference
 from ml.registry import REGISTERED_MODEL, dfs_tmpdir, setup_mlflow
@@ -226,6 +227,7 @@ def main() -> int:
             version = register(mlflow, model, run.info.run_id)
             mlflow.set_tag("model_version", version)
             log(f"modèle enregistré : {version} (run {run.info.run_id})")
+    sync_model_versions(spark, mlflow, source)
 
     log(f"terminé en {time.time() - t0:.0f} s")
     spark.stop()
