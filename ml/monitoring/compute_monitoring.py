@@ -29,6 +29,7 @@ from pyspark.sql import functions as F
 
 from ml.data import delta_exists, log, merge_into, output_path, resolve_source, verify_table
 from ml.monitoring.psi import ARTIFACT, hour_bucket, load_reference, psi_by_group
+from ml.model_versions import sync_model_versions
 from ml.monitoring.risk_features import build_features
 from ml.registry import CLASSIFIER_MODEL, download, has_model, load_spark_model, resolve_model, run_metric, setup_mlflow
 from spark.common.contracts import ALL_ZONES, check_schema
@@ -143,6 +144,7 @@ def main() -> int:
     out = output_path(TABLE, source)
     merge_into(spark, hourly, TABLE, out, keys=KEYS)
     add_risk_scores(spark, mlflow, out, args.since)
+    sync_model_versions(spark, mlflow, source)
 
     s = hourly.agg(
         F.count("*").alias("rows"),

@@ -260,7 +260,7 @@ Quand tu commences ou finis une tâche :
 | **Phase 2 — Branchement sur le réel et compléments (09–11/12)** | | | | | | |
 | T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ⬜ |
 | T2.2 | Robustesse streaming : redémarrage, checkpoints, taux de rejet GE | M | 10/12 | 10/12 | son bloc | ⬜ |
-| T2.3 | Modèle 1 réentraîné sur Silver réel → registre MLflow | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | ⬜ |
+| T2.3 | Modèle 1 réentraîné sur Silver réel → registre MLflow | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | 🔄 |
 | T2.4 | Scoring streaming → `gold.predictions` | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | ⬜ |
 | T2.5 | Monitoring horaire réel → `gold.monitoring_hourly`, `gold.model_versions` | H | 10/12 | 10/12 | son bloc | ⬜ |
 | T2.6 | Modèle 2 (classification) + gestion du déséquilibre (D-03) | H | 10/12 | 11/12 | son bloc | ✅ |
@@ -411,10 +411,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** aucun doublon ni perte après un redémarrage, chiffres notés dans la Trace.
 - **Trace :**
 
-#### T2.3 — Modèle 1 sur données réelles — H — ⬜
+#### T2.3 — Modèle 1 sur données réelles — H — 🔄
 - **Quoi :** réentraîner sur `silver.trips` réel (si R2 est en retard, rester sur l'échantillon), enregistrer dans le registre MLflow, écrire `gold.model_versions`.
 - **Fini quand :** version `duration_gbt-v1` en `production` dans le registre et dans `gold.model_versions`.
-- **Trace :**
+- **Trace :** 2026-12-09 · Hajar · 🔄 · branche `hajar/T2.3-model-versions`, commit `T2.3: gold.model_versions depuis le registre` · `ml/model_versions.py` : `gold.model_versions` réécrite depuis le registre MLflow (MERGE sur `model_version`, relue avec `check_schema(..., check_nulls=True)`) ; statut = alias `production` du registre (plus ancienne → `retired`, plus récente → `candidate`) ; promotion : `spark-submit ml/model_versions.py --promote <version>`. Mise à jour automatique à la fin de `train_regression.py`, `train_classifier.py` et `compute_monitoring.py`. **`duration_gbt-v1` et `degradation_lr-v1` en `production`** dans le registre et dans `gold.model_versions` (échantillon et historique de développement ; 2 lignes, relance idempotente). **Reste** : réentraîner sur `silver.trips` réelle dès R2.
 
 #### T2.4 — Scoring streaming — H — ⬜
 - **Quoi :** `ml/scoring/score_stream.py` charge le modèle depuis MLflow et score les trajets 2025 qui arrivent dans Silver → `gold.predictions`.
@@ -628,3 +628,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-07 · Hajar · T2.6 · ✅ · hajar/T2.6-modele2 · `degradation_lr-v1` bat la règle de seuil (F1 0,670 contre 0,624, PR-AUC 0,726 contre 0,640) ; `risk_score` rempli dans `gold.monitoring_hourly` ; **⚠️ M, S : la MAE ne monte pas après le 05/01/2025, la dérive se voit dans le PSI et le biais (§10)**
 - 2026-12-07 · Salma · T0.7 · 🔄 · salma/T0.7-compose-ops · `docker/compose.ops.yml` (Airflow, MLflow, Superset, Grafana + PostgreSQL de métadonnées), démarre seul ; URL dans le README ; **H : MLflow sur `http://mlflow:5000` depuis les conteneurs Spark (`http://localhost:5050` depuis l'hôte)**
 - 2026-12-07 · Salma · T0.8 · 🔄 · salma/T0.8-mock-gold · `scripts/mock_gold.py` : tables de test `gold.*` dans `lakehouse/mock/`, au format du contrat, avec dérive simulée à partir du 05/01/2025
+- 2026-12-09 · Hajar · T2.3 · 🔄 · hajar/T2.3-model-versions · `gold.model_versions` écrite depuis le registre MLflow ; `duration_gbt-v1` et `degradation_lr-v1` en production ; réentraînement sur Silver réel en attente de R2
