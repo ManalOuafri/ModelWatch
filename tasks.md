@@ -272,7 +272,7 @@ Quand tu commences ou finis une tâche :
 | **Phase 3 — Intégration (11/12)** | | | | | | |
 | T3.1 | Test bout en bout depuis un clone propre (R4) | M | 11/12 | 11/12 | tout | ⬜ |
 | T3.2 | Catalogue complet + lignage + `governance/rgpd.md` | S | 11/12 | 11/12 | son bloc | ⬜ |
-| T3.3 | Seuil métier (D-06) + scénario de démo (semaine du 05/01/2025) | H | 11/12 | 12/12 | son bloc | ⬜ |
+| T3.3 | Seuil métier (D-06) + scénario de démo (semaine du 05/01/2025) | H | 11/12 | 12/12 | son bloc | 🔄 |
 | **Phase 4 — Livrables (11–13/12)** | | | | | | |
 | T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | ⬜ |
 | T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ⬜ |
@@ -469,10 +469,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** chaque table a sa fiche dans le catalogue.
 - **Trace :**
 
-#### T3.3 — Seuil + scénario de démo — H — ⬜
+#### T3.3 — Seuil + scénario de démo — H — 🔄
 - **Quoi :** fixer le seuil (D-06) ; écrire `docs/soutenance/demo.md` (5–7 min) : état normal → rejeu du 05/01/2025 → hausse du PSI et de la MAE → alerte Grafana → décision lue dans Superset → réentraînement.
 - **Fini quand :** scénario joué une fois sur la chaîne réelle.
-- **Trace :**
+- **Trace :** 2026-12-10 · Hajar · 🔄 · branche `hajar/T3.3-seuil` (locale) · règle d'alerte D-06 mesurée sur l'historique réel et implémentée (biais glissant 24 h + volume minimal) ; vérifiée : `check_schema` OK, recalcul `--since` identique au calcul complet ; sur l'échantillon, les cases en alerte passent de 7 370 à 574. **En attente** : validation de D-06 par M et S (définition de `alert`, §2.3), puis fusion, réentraînement du modèle 2 et scénario de démo.
 
 ### Phase 4 — Livrables
 
@@ -540,7 +540,7 @@ Quand tu commences ou finis une tâche :
 | D-03 | Modèle 2 : peu de positifs en 2024 | Fenêtre 1 h **par zone** (+ zone 0). **Tranché :** entraînement sur une partie de 2025 avec test postérieur (train 04/12/2024–02/02/2025, validation → 15/02, test → 28/02, sur un historique de monitoring de développement construit depuis les Parquet bruts) **et** pondération équilibrée des classes ; cible définie seulement si l'heure suivante a ≥ 10 durées connues (sinon bruit). Constat : avec le seuil provisoire (5,98 min), les positifs ne sont pas rares (12–14 % des fenêtres) | Hajar, 07/12 | ✅ |
 | D-04 | Outil de catalogue | Proposition : catalogue YAML versionné (`governance/catalog.yml`) généré à partir du contrat + page HTML ; OpenMetadata/DataHub trop lourds en local | | ⬜ à trancher |
 | D-05 | Features et règles de nettoyage | **Features du modèle 1, toutes connues au départ** ; agrégats calculés sur la période d'entraînement seulement : `hour`, `dow`, `is_weekend`, `is_holiday`, `passenger_count_f` (1–6, sinon −1 = inconnu), `vendor_id`, médiane de durée par paire de zones, par paire × tranche de 3 h et par zone de départ/arrivée (repli zone puis global sous 30 trajets), distance médiane par paire, log du nombre de trajets de la paire. **Exclues** : `trip_distance` (connue à l'arrivée : fuite ; remplacée par la distance médiane de la paire), montants, `payment_type`, `dropoff_ts`. Filtre d'entraînement dans `ml/` : distance = 0 exclue (1,2 %) ; le scoring note tous les trajets de Silver. **Règles de nettoyage pour Silver/GE** : `montant_negatif` **confirmée** (86,5 % des montants négatifs ont un jumeau exact à +x $ ; les 12 % sans jumeau, 0,2 % des trajets, sont des remboursements isolés : perte acceptée) ; règles existantes confirmées ; **2 nouvelles proposées à M** : `vitesse_aberrante` (> 80 mph, 929 lignes, 0,01 %) et `trajet_immobile` (durée > 60 min et < 1 mph, 3 852 lignes, 0,04 %) ; pas de règle sur `passenger_count`, les zones 264/265 ou la distance nulle (traités côté modèle). Baseline paire de zones sur déc. 2024 : MAE 5,66 min. Détails et chiffres : `ml/training/exploration_2024.md` | Hajar, 06/12 | ✅ features · règles proposées à M |
-| D-06 | Seuil métier de MAE | (fixé par H en T3.3, ex. MAE de test × 1,3) | | ⬜ |
+| D-06 | Seuil métier de MAE | **Proposé par H, à valider par M et S** (change la définition de `alert` au §2.3, pas le schéma) : `alert` = (≥ 30 durées connues dans l'heure **et** MAE > MAE de test × 1,3, soit 5,98 min pour `duration_gbt-v1`) **ou** (≥ 200 durées connues sur 24 h glissantes **et** \|biais moyen 24 h\| > 2 min), biais = prédit − réel. **Pourquoi**, mesuré sur les trajets réels 04/12/2024–28/02/2025 : la règle actuelle (MAE > seuil sans minimum) met ~40 % des cases en alerte en permanence (cases à 1–2 trajets) ; avec un minimum, la MAE **baisse** après le péage et ne détecte rien ; le PSI par case est gonflé par la petite taille des échantillons (médiane 0,16 sans dérive) ; le biais glissant 24 h est le signal net. Zone 0 (toutes zones), part des heures en alerte : avant les fêtes 28 % (le modèle sous-estime de 2,3–2,8 min les 11–13/12, pic de décembre), fêtes 31 %, **après le péage 96 %** (surestimation de 2,4–3 min sans interruption), suite 72 %. Le PSI reste une colonne d'information. Implémentation prête dans `compute_monitoring.py` (branche `hajar/T3.3-seuil`, non poussée avant validation) ; ensuite, réentraîner le modèle 2 (sa feature `alert_now` change de sens) | Hajar, 10/12 | 🔄 proposé |
 | D-07 | Jobs streaming | Les jobs continus (rejeu, Bronze/Silver streaming, scoring) tournent comme services Docker ; Airflow orchestre les étapes batch | | ⬜ à valider |
 | D-08 | Pull requests | Pas de PR : chaque tâche est fusionnée dans `main` en local puis poussée. Les changements de contrat sont validés par les consommatrices (message ou appel) avant le push et notés dans le Journal. `main` reste protégée contre le force push et la suppression | Manal, 06/12 | ✅ |
 
@@ -631,3 +631,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-09 · Hajar · T2.3 · 🔄 · hajar/T2.3-model-versions · `gold.model_versions` écrite depuis le registre MLflow ; `duration_gbt-v1` et `degradation_lr-v1` en production ; réentraînement sur Silver réel en attente de R2
 - 2026-12-09 · Hajar · T2.7 · 🔄 · hajar/T2.7-cube · cube Spark SQL (`spark/gold/build_cube.py`, 10 niveaux, biais inclus) + 4 requêtes d'exemple dans `ml/cube_examples.md` (historique déc.–fév.) ; à relancer sur le réel à R3
 - 2026-12-10 · Hajar · T4.3 · 🔄 · — · brouillon des sections 4–5 rédigé (hors Git) ; à compléter après R2/R3 et D-06
+- 2026-12-10 · Hajar · D-06 · 🔄 proposé · hajar/T3.3-seuil · **M, S : à valider** — alerte = MAE > 5,98 min avec ≥ 30 durées, ou \|biais 24 h\| > 2 min avec ≥ 200 durées ; se déclenche 96 % des heures après le 05/01/2025 (toutes zones), contre 28 % avant les fêtes ; chiffres dans D-06
+- 2026-12-10 · Hajar · T3.3 · 🔄 · hajar/T3.3-seuil · règle d'alerte implémentée et testée, non poussée avant validation de D-06
