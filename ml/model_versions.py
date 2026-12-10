@@ -22,12 +22,11 @@ from datetime import datetime, timezone
 from pyspark.sql import SparkSession
 
 from ml.data import log, merge_into, output_path, resolve_source, verify_table
-from ml.registry import CLASSIFIER_MODEL, REGISTERED_MODEL, resolve_model, setup_mlflow
+from ml.registry import CLASSIFIER_MODEL, PRODUCTION_ALIAS, REGISTERED_MODEL, resolve_model, setup_mlflow
 from spark.common.contracts import GOLD_MODEL_VERSIONS
 from spark.common.session import get_spark
 
 TABLE = "gold.model_versions"
-PRODUCTION_ALIAS = "production"
 MODEL_TYPES = {REGISTERED_MODEL: "regression", CLASSIFIER_MODEL: "classification"}
 METRICS = {"regression": ("mae_test", "rmse_test"), "classification": ("f1_test", "pr_auc_test")}
 

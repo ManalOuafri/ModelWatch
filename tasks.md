@@ -261,7 +261,7 @@ Quand tu commences ou finis une tâche :
 | T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ⬜ |
 | T2.2 | Robustesse streaming : redémarrage, checkpoints, taux de rejet GE | M | 10/12 | 10/12 | son bloc | ⬜ |
 | T2.3 | Modèle 1 réentraîné sur Silver réel → registre MLflow | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | 🔄 |
-| T2.4 | Scoring streaming → `gold.predictions` | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | ⬜ |
+| T2.4 | Scoring streaming → `gold.predictions` | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | 🔄 |
 | T2.5 | Monitoring horaire réel → `gold.monitoring_hourly`, `gold.model_versions` | H | 10/12 | 10/12 | son bloc | ⬜ |
 | T2.6 | Modèle 2 (classification) + gestion du déséquilibre (D-03) | H | 10/12 | 11/12 | son bloc | ✅ |
 | T2.7 | Cube Spark SQL + 3–4 requêtes d'exemple | H | 11/12 | 11/12 | son bloc | 🔄 |
@@ -416,10 +416,11 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** version `duration_gbt-v1` en `production` dans le registre et dans `gold.model_versions`.
 - **Trace :** 2026-12-09 · Hajar · 🔄 · branche `hajar/T2.3-model-versions`, commit `T2.3: gold.model_versions depuis le registre` · `ml/model_versions.py` : `gold.model_versions` réécrite depuis le registre MLflow (MERGE sur `model_version`, relue avec `check_schema(..., check_nulls=True)`) ; statut = alias `production` du registre (plus ancienne → `retired`, plus récente → `candidate`) ; promotion : `spark-submit ml/model_versions.py --promote <version>`. Mise à jour automatique à la fin de `train_regression.py`, `train_classifier.py` et `compute_monitoring.py`. **`duration_gbt-v1` et `degradation_lr-v1` en `production`** dans le registre et dans `gold.model_versions` (échantillon et historique de développement ; 2 lignes, relance idempotente). **Reste** : réentraîner sur `silver.trips` réelle dès R2.
 
-#### T2.4 — Scoring streaming — H — ⬜
+#### T2.4 — Scoring streaming — H — 🔄
 - **Quoi :** `ml/scoring/score_stream.py` charge le modèle depuis MLflow et score les trajets 2025 qui arrivent dans Silver → `gold.predictions`.
 - **Fini quand :** les prédictions arrivent en continu pendant le rejeu.
-- **Trace :**
+- **Trace :** 2026-12-10 · Hajar · 🔄 · branche `hajar/T2.4-score-stream` · commencé sans attendre R2 : script testé sur l'échantillon Silver lu comme un flux Delta.
+  2026-12-10 · Hajar · 🔄 · branche `hajar/T2.4-score-stream`, commit `T2.4: scoring streaming` · **`ml/scoring/score_stream.py`** : flux Delta sur `silver.trips`, trajets `_source = 'stream'` seulement, `foreachBatch` → features + modèle (même code que le batch, nouveau `ml/scoring/predict.py`) → `check_schema(..., check_nulls=True)` → `MERGE` sur (`trip_id`, `model_version`) ; checkpoint `lakehouse/_checkpoints/score_stream_<source>` ; micro-lot toutes les 30 s (`--trigger-seconds`), `--available-now` pour un rattrapage. **Version notée = alias `production`, relu à chaque micro-lot** : une promotion (`ml/model_versions.py --promote`) bascule le scoring sans redémarrage ; `--extra-version` note en plus une candidate. **Tests** : échantillon (`--include-batch`) → 5 micro-lots, 842 674 trajets, MAE 4,119 = batch, aucun doublon, relance avec le même checkpoint = rien refait ; **flux réel simulé** (lakehouse temporaire, trajets du 05/01/2025 écrits par tranches pendant que le job tourne) : chaque tranche notée en 15–35 s, 50 trajets `batch` glissés dans le flux ignorés, biais de v1 déjà +1,8 à +3,6 min ce jour-là ; **promotion de v2 pendant que le job tourne** → lot suivant noté par v2 (biais −0,04 min contre +2,27 pour v1 sur la même tranche), reprise au bon lot après redémarrage ; v1 remis en production après le test. Aussi : sans `--model-version`, les scripts prennent maintenant la version **en production** (avant : la dernière enregistrée, qui serait `duration_gbt-v2` candidate) ; `score_batch.py`, `train_classifier.py` et `compute_monitoring.py` en profitent. **Reste** : (1) **M** : service Docker du job continu (D-07, `docker/` est ton dossier) : commande `spark-submit ml/scoring/score_stream.py`, même image et même `.env` que Spark, `restart: unless-stopped` ; (2) lancer sur la vraie Silver streaming (R2) et vérifier pendant le rejeu (« Fini quand »).
 
 #### T2.5 — Monitoring réel — H — ⬜
 - **Quoi :** `ml/monitoring/compute_monitoring.py` calcule `gold.monitoring_hourly` sur les vraies prédictions (référence de PSI = 2024). Annoncer R3 dans le Journal.
@@ -643,3 +644,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-10 · Hajar · T3.3 · 🔄 · hajar/T3.3-gbt-v2 · `duration_gbt-v2` prêt pour la démo (`candidate`, non promu) : sur 10–28/02, biais +2,15 → −0,33 min, MAE 4,24 → 3,43 ; heures en alerte 78 % → 2,1 %
 - 2026-12-10 · Hajar · T2.7 · 🔄 · hajar/T3.3-gbt-v2 · requêtes Q2–Q4 du cube séparées par version (Q3 mélangeait v1 et v2) ; `ml/cube_examples.md` régénéré avec v2
 - 2026-12-10 · Hajar · T2.3 · 🔄 · hajar/T2.3-blocage-r2 · blocage ajouté au §10 : R2 pas annoncée, T2.3–T2.5 et T2.7 attendent `silver.trips` réelle ; **M : date de R2 ?**
+- 2026-12-10 · Hajar · T2.4 · 🔄 · — · début du scoring streaming (`ml/scoring/score_stream.py`), testé sur l'échantillon en attendant R2
+- 2026-12-10 · Hajar · T2.4 · 🔄 · hajar/T2.4-score-stream · `score_stream.py` testé (échantillon + flux simulé du 05/01/2025, bascule de version en direct) ; **M : service Docker à ajouter (D-07)** ; reste à valider pendant le rejeu après R2

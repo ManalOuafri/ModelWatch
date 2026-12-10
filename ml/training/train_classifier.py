@@ -101,7 +101,7 @@ def best_threshold(scored: DataFrame) -> tuple[float, float]:
 def main() -> int:
     p = argparse.ArgumentParser(description="Entraînement du modèle 2 (risque de dégradation)")
     p.add_argument("--source", choices=["auto", "silver", "sample", "raw_all"], default="auto")
-    p.add_argument("--regression-version", help="version du modèle 1 dont on lit les fenêtres ; défaut : la dernière")
+    p.add_argument("--regression-version", help="version du modèle 1 dont on lit les fenêtres ; défaut : celle en production")
     p.add_argument("--threshold", type=float, help="seuil de MAE (D-06) ; défaut : mae_test du modèle 1 × 1,3")
     p.add_argument("--train-end", help="dernier jour du train (AAAA-MM-JJ) ; défaut : 70 %% des jours")
     p.add_argument("--val-end", help="dernier jour de la validation ; défaut : 85 %% des jours")
