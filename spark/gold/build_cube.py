@@ -187,8 +187,8 @@ EXAMPLES: list[tuple[str, str, str]] = [
     ),
     (
         "Q4 · Zones à fort volume (≥ 10 000 trajets) où le modèle est le moins fiable (où réentraîner en priorité ?)",
-        "Le taux d'alerte n'est pas utilisé pour classer : dans les petites zones, une heure à 1 ou 2 trajets "
-        "suffit à déclencher une alerte (voir D-06).",
+        "Le taux d'alerte n'est pas utilisé pour classer : avec les minimums de volume de D-06, il dépend "
+        "surtout du trafic de la zone (les petites zones n'alertent presque jamais).",
         """SELECT borough, zone, pu_zone_id, n_trips, ROUND(mae, 2) AS mae, ROUND(rmse, 2) AS rmse,
                   ROUND(bias, 2) AS bias, ROUND(psi, 3) AS psi, ROUND(alert_rate * 100, 1) AS pct_heures_en_alerte
            FROM cube_quality WHERE level = 'version×zone' AND n_trips >= 10000
