@@ -7,8 +7,14 @@ Une ligne par heure × zone de départ × version de modèle, plus la zone 0 (to
     du modèle (ml/monitoring/psi.py ; null si moins de 30 durées connues dans la fenêtre) ;
   - risk_score : probabilité du modèle 2 (dernière version de `degradation_lr`, T2.6) que la MAE
     dépasse le seuil l'heure suivante ; null tant qu'aucun modèle 2 n'est enregistré ;
-  - alert = mae > seuil, false si mae est null (§2.3).
-Seuil : `--threshold`, sinon provisoire = MAE de test de la version × 1,3 (D-06, fixé en T3.3).
+  - alert (D-06, proposé en T3.3, à valider par M et S car il change la définition du §2.3) :
+      (au moins 30 durées connues dans l'heure ET mae > seuil MAE)
+      OU (au moins 200 durées connues sur les 24 h glissantes ET |biais 24 h| > 2 min)
+    avec biais = moyenne de (prédit − réel). La MAE seule ne voit pas une dérive où les erreurs
+    changent de sens sans grossir (péage du 05/01/2025 : MAE en baisse, biais −2 → +2,7 min) ;
+    le minimum de volume écarte les cases à 1–2 trajets (40 % d'alertes sans lui). Le PSI reste
+    une colonne d'information : sur 30 à 100 trajets il est gonflé par le hasard de l'échantillon.
+Seuil MAE : `--threshold`, sinon MAE de test de la version × 1,3.
 
 Écriture par MERGE sur (window_start, pu_zone_id, model_version) : relancer ne double rien,
 et une fenêtre recalculée (nouvelles durées réelles arrivées) est mise à jour.
@@ -24,7 +30,7 @@ import sys
 import time
 from functools import reduce
 
-from pyspark.sql import DataFrame
+from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
 from ml.data import delta_exists, log, merge_into, output_path, resolve_source, verify_table
@@ -36,6 +42,11 @@ from spark.common.contracts import ALL_ZONES, check_schema
 from spark.common.session import get_spark
 
 SOURCE_TABLE, TABLE = "gold.predictions", "gold.monitoring_hourly"
+#: Règle d'alerte D-06 (voir l'en-tête).
+ALERT_MIN_TRIPS = 30            # durées connues minimales dans l'heure pour juger la MAE
+BIAS_THRESHOLD_MIN = 2.0        # |biais moyen| au-delà duquel le modèle est systématiquement décalé
+BIAS_WINDOW_HOURS = 24          # biais mesuré sur les 24 dernières heures (dérive soutenue)
+BIAS_MIN_TRIPS_WINDOW = 200     # durées connues minimales sur la fenêtre de 24 h
 KEYS = ["window_start", "pu_zone_id", "model_version"]
 PROVISIONAL_THRESHOLD_FACTOR = 1.3
 
@@ -55,7 +66,8 @@ def monitor_version(preds: DataFrame, version: str, threshold: float | None, mlf
             f"{version} : pas d'artefact {ARTIFACT} dans le run {ref.run_id}. Le créer avec "
             f"`spark-submit ml/monitoring/psi.py --model-version {version} --source <données d'entraînement>`"
         ) from e
-    log("compute_monitoring", f"{version} · seuil d'alerte MAE > {threshold:.3f} min")
+    log("compute_monitoring", f"{version} · alerte : MAE > {threshold:.3f} min (≥ {ALERT_MIN_TRIPS} durées) "
+        f"ou |biais {BIAS_WINDOW_HOURS} h| > {BIAS_THRESHOLD_MIN} min (≥ {BIAS_MIN_TRIPS_WINDOW} durées)")
 
     p = preds.filter(F.col("model_version") == version).withColumn("window_start", F.date_trunc("hour", "pickup_ts"))
     # Zone 0 = toutes zones confondues : on duplique chaque trajet avec pu_zone_id = 0.
@@ -68,7 +80,15 @@ def monitor_version(preds: DataFrame, version: str, threshold: float | None, mlf
         F.count("actual_min").alias("n_with_actual"),
         F.avg("abs_error_min").alias("mae"),
         F.sqrt(F.avg(err2)).alias("rmse"),
+        F.sum(F.col("predicted_min") - F.col("actual_min")).alias("sum_err"),
     )
+    # Biais glissant : sommes sur les BIAS_WINDOW_HOURS dernières heures de la même zone et version.
+    w = Window.partitionBy("pu_zone_id", "model_version").orderBy(F.col("window_start").cast("long")) \
+        .rangeBetween(-(BIAS_WINDOW_HOURS - 1) * 3600, 0)
+    agg = (agg.withColumn("n_window", F.sum("n_with_actual").over(w))
+              .withColumn("bias_window", F.sum("sum_err").over(w) / F.col("n_window")))
+    mae_alert = (F.col("n_with_actual") >= ALERT_MIN_TRIPS) & (F.col("mae") > F.lit(threshold))
+    bias_alert = (F.col("n_window") >= BIAS_MIN_TRIPS_WINDOW) & (F.abs("bias_window") > F.lit(BIAS_THRESHOLD_MIN))
     psi = psi_by_group(both, "actual_min", KEYS, reference)
     return (
         agg.join(psi, KEYS, "left")
@@ -83,7 +103,7 @@ def monitor_version(preds: DataFrame, version: str, threshold: float | None, mlf
             F.col("rmse").cast("double"),
             F.col("psi").cast("double"),
             F.lit(None).cast("double").alias("risk_score"),
-            F.coalesce(F.col("mae") > F.lit(threshold), F.lit(False)).alias("alert"),
+            (F.coalesce(mae_alert, F.lit(False)) | F.coalesce(bias_alert, F.lit(False))).alias("alert"),
         )
     )
 
@@ -131,7 +151,9 @@ def main() -> int:
         raise FileNotFoundError(f"{SOURCE_TABLE} absente : {src} (lancer ml/scoring/score_batch.py)")
     preds = check_schema(spark.read.format("delta").load(src), SOURCE_TABLE)
     if args.since:
-        preds = preds.filter(F.col("pickup_ts") >= F.lit(args.since).cast("timestamp"))
+        # 24 h de plus en lecture : le biais glissant des premières heures recalculées doit être complet.
+        since = F.lit(args.since).cast("timestamp")
+        preds = preds.filter(F.col("pickup_ts") >= since - F.expr(f"INTERVAL {BIAS_WINDOW_HOURS} HOURS"))
     versions = sorted(r.model_version for r in preds.select("model_version").distinct().collect())
     log("compute_monitoring", f"source={source} ({src}) · versions {versions}")
     if not versions:
@@ -139,6 +161,8 @@ def main() -> int:
         return 0
 
     hourly = reduce(DataFrame.unionByName, [monitor_version(preds, v, args.threshold, mlflow) for v in versions])
+    if args.since:
+        hourly = hourly.filter(F.col("window_start") >= F.lit(args.since).cast("timestamp"))
     hourly = check_schema(hourly.cache(), TABLE, check_nulls=True)
 
     out = output_path(TABLE, source)
