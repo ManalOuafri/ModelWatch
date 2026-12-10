@@ -11,7 +11,9 @@ Cible : 1 si la MAE de l'heure t + 1, même zone, dépasse le seuil (D-06) ; nul
 exclue de l'apprentissage et de l'évaluation) si l'heure t + 1 a moins de MIN_TRIPS_LABEL
 durées connues : une MAE sur 1 ou 2 trajets n'est pas une dégradation du modèle.
 
-Règle de référence (comparaison exigée par T2.6) : « alerte maintenant => alerte l'heure suivante ».
+Règle de référence (comparaison exigée par T2.6) : « MAE > seuil maintenant => MAE > seuil l'heure
+suivante ». Depuis D-06, la colonne `alert` inclut aussi le biais sur 24 h : elle reste une feature
+(alert_now) mais n'est plus la règle, qui doit prédire la même cible que le modèle.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from spark.common.contracts import ALL_ZONES
 MIN_TRIPS_LABEL = 10
 
 LABEL = "label"
-RULE_PREDICTION = "rule_prediction"  # alerte maintenant => alerte l'heure suivante
+RULE_PREDICTION = "rule_prediction"  # MAE > seuil maintenant => MAE > seuil l'heure suivante
 RULE_SCORE = "rule_score"            # MAE de l'heure courante, score continu de la règle (PR-AUC)
 
 FEATURE_COLUMNS: list[str] = [
@@ -111,7 +113,7 @@ def build_features(hourly: DataFrame, threshold: float, with_label: bool = True)
                 LABEL,
                 F.when(F.col("next_n") >= MIN_TRIPS_LABEL, (F.col("next_mae") > F.lit(threshold)).cast("double")),
             )
-            .withColumn(RULE_PREDICTION, F.col("alert_now"))
+            .withColumn(RULE_PREDICTION, F.coalesce(F.col("mae") > F.lit(threshold), F.lit(False)).cast("double"))
             .withColumn(RULE_SCORE, F.col("mae_f"))
         )
     keep = [c for c in hourly.columns] + FEATURE_COLUMNS

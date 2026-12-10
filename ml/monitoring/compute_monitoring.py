@@ -7,14 +7,14 @@ Une ligne par heure × zone de départ × version de modèle, plus la zone 0 (to
     du modèle (ml/monitoring/psi.py ; null si moins de 30 durées connues dans la fenêtre) ;
   - risk_score : probabilité du modèle 2 (dernière version de `degradation_lr`, T2.6) que la MAE
     dépasse le seuil l'heure suivante ; null tant qu'aucun modèle 2 n'est enregistré ;
-  - alert (D-06, proposé en T3.3, à valider par M et S car il change la définition du §2.3) :
+  - alert (D-06, validé par M et S le 10/12/2026, définition du §2.3) :
       (au moins 30 durées connues dans l'heure ET mae > seuil MAE)
       OU (au moins 200 durées connues sur les 24 h glissantes ET |biais 24 h| > 2 min)
     avec biais = moyenne de (prédit − réel). La MAE seule ne voit pas une dérive où les erreurs
     changent de sens sans grossir (péage du 05/01/2025 : MAE en baisse, biais −2 → +2,7 min) ;
     le minimum de volume écarte les cases à 1–2 trajets (40 % d'alertes sans lui). Le PSI reste
     une colonne d'information : sur 30 à 100 trajets il est gonflé par le hasard de l'échantillon.
-Seuil MAE : `--threshold`, sinon MAE de test de la version × 1,3.
+Seuil MAE : `--threshold`, sinon MAE de test de la version × MAE_THRESHOLD_FACTOR (1,3).
 
 Écriture par MERGE sur (window_start, pu_zone_id, model_version) : relancer ne double rien,
 et une fenêtre recalculée (nouvelles durées réelles arrivées) est mise à jour.
@@ -48,7 +48,7 @@ BIAS_THRESHOLD_MIN = 2.0        # |biais moyen| au-delà duquel le modèle est s
 BIAS_WINDOW_HOURS = 24          # biais mesuré sur les 24 dernières heures (dérive soutenue)
 BIAS_MIN_TRIPS_WINDOW = 200     # durées connues minimales sur la fenêtre de 24 h
 KEYS = ["window_start", "pu_zone_id", "model_version"]
-PROVISIONAL_THRESHOLD_FACTOR = 1.3
+MAE_THRESHOLD_FACTOR = 1.3     # seuil MAE = MAE de test de la version × 1,3 (D-06)
 
 
 def monitor_version(preds: DataFrame, version: str, threshold: float | None, mlflow) -> DataFrame:
@@ -58,7 +58,7 @@ def monitor_version(preds: DataFrame, version: str, threshold: float | None, mlf
         mae_test = run_metric(mlflow, ref.run_id, "mae_test")
         if mae_test is None:
             raise RuntimeError(f"{version} : pas de métrique mae_test dans le run, passer --threshold")
-        threshold = mae_test * PROVISIONAL_THRESHOLD_FACTOR
+        threshold = mae_test * MAE_THRESHOLD_FACTOR
     try:
         reference = load_reference(spark, download(mlflow, ref.run_id, ARTIFACT))
     except Exception as e:  # artefact absent : modèle entraîné avant psi.py
@@ -135,7 +135,7 @@ def main() -> int:
                    help="auto : tables réelles si gold.predictions existe, sinon celles de l'échantillon ; "
                         "raw_all : historique de développement (lakehouse/dev/)")
     p.add_argument("--since", help="ne recalcule que les fenêtres à partir de ce jour (AAAA-MM-JJ)")
-    p.add_argument("--threshold", type=float, help="seuil de MAE en minutes (D-06) ; défaut provisoire : mae_test × 1,3")
+    p.add_argument("--threshold", type=float, help="seuil de MAE en minutes (D-06) ; défaut : mae_test × 1,3")
     args = p.parse_args()
     t0 = time.time()
 

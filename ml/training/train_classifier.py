@@ -3,8 +3,8 @@
 Entrée : gold.monitoring_hourly (fenêtres 1 h × zone), features de ml/monitoring/risk_features.py.
 Modèle : régression logistique MLlib, pondération des classes (positifs rares, D-03), petite
 grille de régularisation choisie sur la PR-AUC de validation, seuil de décision choisi sur la
-validation (meilleur F1). Comparaison sur le test avec la règle de seuil (« alerte maintenant
-=> alerte l'heure suivante ») : rappel, précision, F1, PR-AUC.
+validation (meilleur F1). Comparaison sur le test avec la règle de seuil (« MAE > seuil maintenant
+=> MAE > seuil l'heure suivante ») : rappel, précision, F1, PR-AUC.
 
 Sources (`--source`) de gold.monitoring_hourly :
   - auto    : table réelle si elle existe, sinon l'échantillon ;
@@ -40,6 +40,7 @@ from pyspark.sql import functions as F
 
 from ml.data import delta_exists, log as _log, output_path, split_days
 from ml.model_versions import sync_model_versions
+from ml.monitoring.compute_monitoring import MAE_THRESHOLD_FACTOR
 from ml.monitoring.risk_features import FEATURE_COLUMNS, LABEL, MIN_TRIPS_LABEL, RULE_PREDICTION, RULE_SCORE, build_features
 from ml.registry import CLASSIFIER_MODEL, dfs_tmpdir, resolve_model, run_metric, setup_mlflow
 from spark.common.contracts import check_schema
@@ -47,7 +48,6 @@ from spark.common.session import get_spark
 
 EXPERIMENT = "degradation_classifier"
 TABLE = "gold.monitoring_hourly"
-PROVISIONAL_THRESHOLD_FACTOR = 1.3  # même seuil provisoire que compute_monitoring (D-06)
 REG_PARAMS = [0.0, 0.01, 0.1]
 PROBA = "risk"
 
@@ -102,7 +102,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Entraînement du modèle 2 (risque de dégradation)")
     p.add_argument("--source", choices=["auto", "silver", "sample", "raw_all"], default="auto")
     p.add_argument("--regression-version", help="version du modèle 1 dont on lit les fenêtres ; défaut : la dernière")
-    p.add_argument("--threshold", type=float, help="seuil de MAE (D-06) ; défaut provisoire : mae_test du modèle 1 × 1,3")
+    p.add_argument("--threshold", type=float, help="seuil de MAE (D-06) ; défaut : mae_test du modèle 1 × 1,3")
     p.add_argument("--train-end", help="dernier jour du train (AAAA-MM-JJ) ; défaut : 70 %% des jours")
     p.add_argument("--val-end", help="dernier jour de la validation ; défaut : 85 %% des jours")
     p.add_argument("--no-register", action="store_true")
@@ -122,7 +122,7 @@ def main() -> int:
     reg = resolve_model(mlflow, args.regression_version)
     threshold = args.threshold
     if threshold is None:
-        threshold = run_metric(mlflow, reg.run_id, "mae_test") * PROVISIONAL_THRESHOLD_FACTOR
+        threshold = run_metric(mlflow, reg.run_id, "mae_test") * MAE_THRESHOLD_FACTOR
     hourly = check_schema(spark.read.format("delta").load(path), TABLE).filter(F.col("model_version") == reg.model_version)
     log(f"source={source} ({path}) · fenêtres du modèle {reg.model_version} · seuil MAE > {threshold:.3f} min")
 
