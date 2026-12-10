@@ -276,7 +276,7 @@ Quand tu commences ou finis une tâche :
 | **Phase 4 — Livrables (11–13/12)** | | | | | | |
 | T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | ⬜ |
 | T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ⬜ |
-| T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | ⬜ |
+| T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | 🔄 |
 | T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ⬜ |
 | T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
 | T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ⬜ |
@@ -484,9 +484,9 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** rapport complet de 15–20 pages, relu, exporté en PDF.
 - **Trace :**
 
-#### T4.3 — Rapport : sections 4–5 — H — ⬜
+#### T4.3 — Rapport : sections 4–5 — H — 🔄
 - **Fini quand :** sections remises à M avant R5.
-- **Trace :**
+- **Trace :** 2026-12-10 · Hajar · 🔄 · brouillon des sections 4 (cube Spark SQL) et 5 (exploration, features, modèles 1 et 2, monitoring, dérive du 05/01/2025, MLflow, limites) rédigé, avec une figure de la dérive hebdomadaire (MAE, biais, PSI) ; remis à M hors Git. **Reste** : chiffres sur les tables réelles (R2/R3), seuil D-06 et choix PSI / colonne `bias`.
 
 #### T4.4 — Rapport : sections 6–7 — S — ⬜
 - **Fini quand :** sections remises à M avant R5.
@@ -630,3 +630,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-07 · Salma · T0.8 · 🔄 · salma/T0.8-mock-gold · `scripts/mock_gold.py` : tables de test `gold.*` dans `lakehouse/mock/`, au format du contrat, avec dérive simulée à partir du 05/01/2025
 - 2026-12-09 · Hajar · T2.3 · 🔄 · hajar/T2.3-model-versions · `gold.model_versions` écrite depuis le registre MLflow ; `duration_gbt-v1` et `degradation_lr-v1` en production ; réentraînement sur Silver réel en attente de R2
 - 2026-12-09 · Hajar · T2.7 · 🔄 · hajar/T2.7-cube · cube Spark SQL (`spark/gold/build_cube.py`, 10 niveaux, biais inclus) + 4 requêtes d'exemple dans `ml/cube_examples.md` (historique déc.–fév.) ; à relancer sur le réel à R3
+- 2026-12-10 · Hajar · T4.3 · 🔄 · — · brouillon des sections 4–5 rédigé (hors Git) ; à compléter après R2/R3 et D-06
