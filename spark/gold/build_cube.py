@@ -159,8 +159,10 @@ EXAMPLES: list[tuple[str, str, str]] = [
     ),
     (
         "Q2 · Biais par arrondissement, avant / après le 05/01/2025 (où le modèle s'est-il trompé de sens ?)",
-        "Semaines entières avant la semaine du 06/01/2025 contre semaines à partir du 06/01/2025.",
-        f"""SELECT borough,
+        "Semaines entières avant la semaine du 06/01/2025 contre semaines à partir du 06/01/2025, par version "
+        "(une version entraînée après le 05/01 n'a pas de « avant »). Les versions ne couvrent pas forcément "
+        "la même période : comparer v1 et v2 semaine par semaine avec Q1.",
+        f"""SELECT model_version, borough,
                   ROUND(SUM(CASE WHEN week <  '2025-01-06' THEN bias * n_with_actual END)
                       / SUM(CASE WHEN week <  '2025-01-06' THEN n_with_actual END), 2) AS biais_avant,
                   ROUND(SUM(CASE WHEN week >= '2025-01-06' THEN bias * n_with_actual END)
@@ -171,25 +173,26 @@ EXAMPLES: list[tuple[str, str, str]] = [
                       / SUM(CASE WHEN week >= '2025-01-06' THEN n_with_actual END), 2) AS mae_apres,
                   SUM(n_trips) AS n_trips
            FROM cube_quality WHERE level = 'version×arrondissement×semaine'
-           GROUP BY borough HAVING SUM(n_trips) >= {MIN_CELL_TRIPS} ORDER BY n_trips DESC""",
+           GROUP BY model_version, borough HAVING SUM(n_trips) >= {MIN_CELL_TRIPS}
+           ORDER BY model_version, n_trips DESC""",
     ),
     (
         "Q3 · Erreur par heure de la journée, semaine et week-end (quand le modèle est-il le moins fiable ?)",
-        "",
-        f"""SELECT hour_of_day,
+        "Chaque version sur toute sa période notée : pour comparer deux versions à période égale, voir Q1.",
+        f"""SELECT model_version, hour_of_day,
                   ROUND(MAX(CASE WHEN day_type = 'semaine'  THEN mae END), 2) AS mae_semaine,
                   ROUND(MAX(CASE WHEN day_type = 'week-end' THEN mae END), 2) AS mae_weekend,
                   ROUND(MAX(CASE WHEN day_type = 'semaine'  THEN bias END), 2) AS biais_semaine,
                   ROUND(MAX(CASE WHEN day_type = 'week-end' THEN bias END), 2) AS biais_weekend,
                   SUM(n_trips) AS n_trips
            FROM cube_quality WHERE level = 'version×type_jour×heure' AND n_trips >= {MIN_CELL_TRIPS}
-           GROUP BY hour_of_day ORDER BY hour_of_day""",
+           GROUP BY model_version, hour_of_day ORDER BY model_version, hour_of_day""",
     ),
     (
         "Q4 · Zones à fort volume (≥ 10 000 trajets) où le modèle est le moins fiable (où réentraîner en priorité ?)",
         "Le taux d'alerte n'est pas utilisé pour classer : avec les minimums de volume de D-06, il dépend "
         "surtout du trafic de la zone (les petites zones n'alertent presque jamais).",
-        """SELECT borough, zone, pu_zone_id, n_trips, ROUND(mae, 2) AS mae, ROUND(rmse, 2) AS rmse,
+        """SELECT model_version, borough, zone, pu_zone_id, n_trips, ROUND(mae, 2) AS mae, ROUND(rmse, 2) AS rmse,
                   ROUND(bias, 2) AS bias, ROUND(psi, 3) AS psi, ROUND(alert_rate * 100, 1) AS pct_heures_en_alerte
            FROM cube_quality WHERE level = 'version×zone' AND n_trips >= 10000
            ORDER BY mae DESC LIMIT 10""",

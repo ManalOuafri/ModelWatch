@@ -13,7 +13,10 @@
 Sources (`--source`) :
   - auto   (défaut) : silver.trips si la table existe, sinon l'échantillon ;
   - silver : lakehouse/silver/trips ; sample : lakehouse/sample/silver_trips ;
-  - raw    : Parquet 2024 de data/raw passés par spark/common (to_silver + deduplicate).
+  - raw    : Parquet 2024 de data/raw passés par spark/common (to_silver + deduplicate) ;
+  - raw_all : Parquet 2024 + 2025, même traitement (historique de développement, lakehouse/dev/) :
+    sert à réentraîner après la dérive du 05/01/2025, avec `--start` / `--end` pour ne garder que
+    le nouveau régime (ex. duration_gbt-v2 : --start 2025-01-06 --train-end 2025-01-31 --val-end 2025-02-09).
 
 Lancement (conteneur Spark, cf. §2.4) :
     spark-submit ml/training/train_regression.py [--source sample]
@@ -128,7 +131,9 @@ def register(mlflow, model, run_id: str) -> str:
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Entraînement du modèle 1 (durée du trajet)")
-    p.add_argument("--source", choices=["auto", "silver", "sample", "raw"], default="auto")
+    p.add_argument("--source", choices=["auto", "silver", "sample", "raw", "raw_all"], default="auto")
+    p.add_argument("--start", help="premier jour des données (AAAA-MM-JJ) ; défaut : tout")
+    p.add_argument("--end", help="dernier jour des données (AAAA-MM-JJ) ; défaut : tout")
     p.add_argument("--train-end", help="dernier jour du train (AAAA-MM-JJ) ; défaut : 70 %% des jours")
     p.add_argument("--val-end", help="dernier jour de la validation ; défaut : 85 %% des jours")
     p.add_argument("--train-fraction", type=float, default=1.0,
@@ -143,7 +148,7 @@ def main() -> int:
     mlflow = setup_mlflow(EXPERIMENT)
     log(f"MLflow : {mlflow.get_tracking_uri()} (expérience {EXPERIMENT})")
 
-    trips, source, path = load_trips(spark, args.source)
+    trips, source, path = load_trips(spark, args.source, args.start, args.end)
     log(f"source={source} chemin={path}")
     start, t_end, v_end, end = split_dates(trips, args.train_end, args.val_end)
     log(f"découpage : train {start} → {t_end} · validation → {v_end} · test → {end}")
