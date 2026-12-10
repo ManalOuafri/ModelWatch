@@ -5,7 +5,7 @@ Une ligne par heure × zone de départ × version de modèle, plus la zone 0 (to
   - mae, rmse sur les trajets dont la durée réelle est connue (null s'il n'y en a aucun) ;
   - psi : dérive de la durée réelle par rapport à la référence de la période d'entraînement
     du modèle (ml/monitoring/psi.py ; null si moins de 30 durées connues dans la fenêtre) ;
-  - risk_score : probabilité du modèle 2 (dernière version de `degradation_lr`, T2.6) que la MAE
+  - risk_score : probabilité du modèle 2 (version en production de `degradation_lr`, T2.6) que la MAE
     dépasse le seuil l'heure suivante ; null tant qu'aucun modèle 2 n'est enregistré ;
   - alert (D-06, validé par M et S le 10/12/2026, définition du §2.3) :
       (au moins 30 durées connues dans l'heure ET mae > seuil MAE)

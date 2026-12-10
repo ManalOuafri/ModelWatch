@@ -16,6 +16,8 @@ from spark.common.contracts import lakehouse_root
 
 REGISTERED_MODEL = "duration_gbt"
 CLASSIFIER_MODEL = "degradation_lr"
+#: Alias du registre qui désigne la version active (promouvoir = déplacer l'alias, ml/model_versions.py).
+PRODUCTION_ALIAS = "production"
 
 
 def setup_mlflow(experiment: str | None = None):
@@ -44,9 +46,19 @@ class ModelRef:
 
 
 def resolve_model(mlflow, version: str | None = None, name: str = REGISTERED_MODEL) -> ModelRef:
-    """`<nom>-v1`, `1` ou None (dernière version du registre) -> ModelRef."""
+    """`<nom>-v1`, `1` ou None -> ModelRef.
+
+    None = la version en production (alias `production`), sinon la dernière version du registre si
+    aucune n'a été promue. La dernière n'est pas forcément la bonne : un modèle fraîchement
+    entraîné reste `candidate` tant qu'on ne l'a pas promu.
+    """
     client = mlflow.tracking.MlflowClient()
     if version is None:
+        try:
+            mv = client.get_model_version_by_alias(name, PRODUCTION_ALIAS)
+            return ModelRef(name, f"{name}-v{mv.version}", str(mv.version), mv.run_id)
+        except Exception:  # aucun alias : aucune version promue
+            pass
         versions = client.search_model_versions(f"name='{name}'")
         if not versions:
             raise RuntimeError(f"aucune version de {name} dans le registre")
