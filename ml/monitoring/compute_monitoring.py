@@ -10,6 +10,7 @@ Une ligne par heure × zone de départ × version de modèle, plus la zone 0 (to
   - alert (D-06, validé par M et S le 10/12/2026, définition du §2.3) :
       (au moins 30 durées connues dans l'heure ET mae > seuil MAE)
       OU (au moins 200 durées connues sur les 24 h glissantes ET |biais 24 h| > 2 min)
+    et toujours false si l'heure n'a aucune durée connue (mae null, contrat §2.3) ;
     avec biais = moyenne de (prédit − réel). La MAE seule ne voit pas une dérive où les erreurs
     changent de sens sans grossir (péage du 05/01/2025 : MAE en baisse, biais −2 → +2,7 min) ;
     le minimum de volume écarte les cases à 1–2 trajets (40 % d'alertes sans lui). Le PSI reste
@@ -88,7 +89,9 @@ def monitor_version(preds: DataFrame, version: str, threshold: float | None, mlf
     agg = (agg.withColumn("n_window", F.sum("n_with_actual").over(w))
               .withColumn("bias_window", F.sum("sum_err").over(w) / F.col("n_window")))
     mae_alert = (F.col("n_with_actual") >= ALERT_MIN_TRIPS) & (F.col("mae") > F.lit(threshold))
-    bias_alert = (F.col("n_window") >= BIAS_MIN_TRIPS_WINDOW) & (F.abs("bias_window") > F.lit(BIAS_THRESHOLD_MIN))
+    # Heure sans durée connue (mae null) : jamais en alerte (contrat §2.3, T0.2), même si le biais 24 h dérive.
+    bias_alert = ((F.col("n_with_actual") > 0) & (F.col("n_window") >= BIAS_MIN_TRIPS_WINDOW)
+                  & (F.abs("bias_window") > F.lit(BIAS_THRESHOLD_MIN)))
     psi = psi_by_group(both, "actual_min", KEYS, reference)
     return (
         agg.join(psi, KEYS, "left")
