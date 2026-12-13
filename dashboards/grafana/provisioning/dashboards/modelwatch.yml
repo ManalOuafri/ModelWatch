@@ -1,0 +1,11 @@
+# Dashboards Grafana chargés au démarrage depuis dashboards/grafana/dashboards (T2.9).
+apiVersion: 1
+providers:
+  - name: modelwatch
+    folder: ModelWatch
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards

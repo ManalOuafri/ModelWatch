@@ -1,0 +1,251 @@
+# Métadonnées du catalogue ModelWatch (bloc S, T1.11 + T3.2, décision D-04).
+# Écrites à la main : ce que le code ne sait pas (propriétaire, source, finalité, qualité, rétention,
+# lignage, données personnelles). Les colonnes et types ne sont PAS ici : governance/build_catalog.py
+# les lit dans spark/common/contracts.py (et bronze.py / quarantine.py) pour qu'ils ne divergent jamais.
+#
+#   python governance/build_catalog.py      → governance/catalog.yml + governance/catalog.html
+#
+# donnees_personnelles : non | pseudonymisees | indirectes (cf. governance/rgpd.md)
+
+blocs:
+  M: OUAFRI Manal (Données)
+  H: BENHIMA Hajar (ML et monitoring)
+  S: CHAIR Salma (Plateforme et restitution)
+
+tables:
+  bronze.trips:
+    schema_from: spark.common.bronze
+    stockage: lakehouse/bronze/trips (Delta, partitionnée par _source)
+    proprietaire: M
+    source: Parquet NYC TLC Yellow Taxi oct.–déc. 2024 (batch) ; PostgreSQL trips_2025 → Debezium → Kafka (stream)
+    description: Trajets bruts, sans perte ni correction, colonnes TLC d'origine + lignage technique.
+    donnees_personnelles: indirectes
+    detail_personnel: horodatages précis + zones de départ/arrivée ; pas de nom, pas de coordonnées GPS (zones TLC seulement)
+    qualite: suite GE --layer bronze (informative) ; nb de lignes batch = métadonnées des Parquet
+    retention: 90 jours (rejeu possible depuis la source TLC publique)
+    acces: rôle technique (jobs Spark) uniquement
+    amont: [source.tlc_parquet_2024, source.trips_2025_kafka]
+
+  silver.quarantine:
+    schema_from: spark.common.quarantine
+    stockage: lakehouse/silver/quarantine (Delta, partitionnée par _source)
+    proprietaire: M
+    source: bronze.trips (lignes rejetées par to_silver)
+    description: Lignes rejetées par les règles de nettoyage, avec la règle en cause (_reject_reason).
+    donnees_personnelles: indirectes
+    qualite: 10 règles nommées (cleaning.py) ; taux de rejet 2024 = 2,86 %, 2025 ≈ 3,8 %
+    retention: 90 jours (comme Bronze)
+    acces: rôle technique, analyse qualité
+    amont: [bronze.trips]
+
+  silver.trips:
+    stockage: lakehouse/silver/trips (Delta, partitionnée par pickup_date)
+    proprietaire: M
+    source: bronze.trips
+    description: Trajets typés, nettoyés, dédupliqués sur trip_id, contrôlés par Great Expectations.
+    donnees_personnelles: pseudonymisees
+    detail_personnel: trip_id = sha256 salé (sel hors Git) ; plus de montants ni de type de paiement
+    qualite: suite GE silver bloquante (17 expectations) + trip_id unique ; durée 1–180 min, zones 1–265, vitesse ≤ 80 mph
+    retention: durée du projet (historique d'entraînement et référence de dérive)
+    acces: jobs Spark (M, H)
+    amont: [bronze.trips]
+
+  gold.trips:
+    stockage: lakehouse/gold/trips (Delta, partitionnée par pickup_date)
+    proprietaire: M
+    source: silver.trips (batch ≤ 31/12/2024 + stream ≥ 01/01/2025)
+    description: Trajets réconciliés batch + speed par MERGE Delta idempotent sur trip_id.
+    donnees_personnelles: pseudonymisees
+    qualite: test d'idempotence (rejouer un lot ne change pas les comptages)
+    retention: durée du projet
+    acces: jobs Spark
+    amont: [silver.trips]
+
+  dim.zones:
+    stockage: lakehouse/dim/zones (Delta)
+    proprietaire: M
+    source: taxi_zone_lookup.csv (NYC TLC)
+    description: Référentiel des 265 zones TLC (arrondissement, nom, type de zone).
+    donnees_personnelles: non
+    qualite: 265 lignes, zone_id 1–265 unique
+    retention: permanente (donnée publique)
+    acces: tous
+    amont: [source.tlc_zones]
+
+  gold.predictions:
+    stockage: lakehouse/gold/predictions (Delta)
+    proprietaire: H
+    source: silver.trips / gold.trips scorés par le modèle 1 (MLflow, alias production)
+    description: Une ligne par trajet scoré et par version de modèle (prédit, réel, erreur absolue).
+    donnees_personnelles: pseudonymisees
+    detail_personnel: trip_id salé + horodatage + zones ; ne sort jamais du lakehouse (publication agrégée à la minute)
+    qualite: check_schema(check_nulls=True) ; clé unique (trip_id, model_version) ; prédiction bornée 1–180 min
+    retention: durée du projet
+    acces: jobs Spark (H, publication S)
+    amont: [silver.trips, gold.trips, mlflow.duration_gbt]
+
+  gold.monitoring_hourly:
+    stockage: lakehouse/gold/monitoring_hourly (Delta)
+    proprietaire: H
+    source: gold.predictions + référence PSI 2024 + modèle 2 (risk_score)
+    description: "Heure × zone × version (zone 0 = toutes zones) : volume, couverture, MAE, RMSE, PSI, risque, alerte D-06."
+    donnees_personnelles: non
+    detail_personnel: agrégat ; les cellules < 10 trajets sont masquées à la publication
+    qualite: check_schema(check_nulls=True) ; clé unique (window_start, pu_zone_id, model_version) ; alert = false si mae est null
+    retention: durée du projet
+    acces: jobs Spark, publication S
+    amont: [gold.predictions, mlflow.degradation_lr]
+
+  gold.model_versions:
+    stockage: lakehouse/gold/model_versions (Delta)
+    proprietaire: H
+    source: registre MLflow
+    description: Versions des modèles 1 et 2, métriques de test et statut (candidate, production, retired).
+    donnees_personnelles: non
+    qualite: check_schema ; une ligne par version ; statut = alias production du registre
+    retention: permanente (traçabilité des décisions)
+    acces: tous
+    amont: [mlflow.registry]
+
+  serving.zones:
+    stockage: PostgreSQL ops-postgres, base modelwatch
+    proprietaire: S
+    source: dim.zones (ou taxi_zone_lookup.csv)
+    description: Copie du référentiel des zones pour les jointures des vues.
+    donnees_personnelles: non
+    qualite: publication idempotente (TRUNCATE + INSERT)
+    retention: remplacée à chaque publication
+    acces: mw_analyste, mw_ingestion
+    amont: [dim.zones]
+    colonnes: {zone_id: int, borough: string, zone: string, service_zone: string}
+
+  serving.monitoring_hourly:
+    stockage: PostgreSQL ops-postgres, base modelwatch
+    proprietaire: S
+    source: gold.monitoring_hourly
+    description: Copie exacte de gold.monitoring_hourly (cellules < 10 trajets incluses, donc pas lue par les dashboards).
+    donnees_personnelles: non
+    qualite: même nombre de lignes que gold.monitoring_hourly ; publication idempotente
+    retention: remplacée à chaque publication
+    acces: mw_analyste, mw_ingestion (pas mw_lecture)
+    amont: [gold.monitoring_hourly]
+    colonnes_from: gold.monitoring_hourly
+
+  serving.model_versions:
+    stockage: PostgreSQL ops-postgres, base modelwatch
+    proprietaire: S
+    source: gold.model_versions
+    description: Copie de gold.model_versions.
+    donnees_personnelles: non
+    qualite: publication idempotente
+    retention: remplacée à chaque publication
+    acces: mw_analyste, mw_ingestion
+    amont: [gold.model_versions]
+    colonnes_from: gold.model_versions
+
+  serving.predictions_minute:
+    stockage: PostgreSQL ops-postgres, base modelwatch
+    proprietaire: S
+    source: gold.predictions agrégée par minute de départ × version (toutes zones)
+    description: Débit, MAE, biais, durées moyennes par minute (alimente la MAE glissante et le biais 24 h de Grafana).
+    donnees_personnelles: non
+    qualite: publication idempotente ; vue v_predictions_minute masque les minutes < 10 trajets
+    retention: remplacée à chaque publication
+    acces: mw_analyste, mw_ingestion
+    amont: [gold.predictions]
+    colonnes: {minute_start: timestamp, model_version: string, n_trips: long, n_with_actual: long, mae: double, bias: double, predicted_avg: double, actual_avg: double}
+
+  serving.scoring_activity:
+    stockage: PostgreSQL ops-postgres, base modelwatch
+    proprietaire: S
+    source: gold.predictions agrégée par minute de scoring (scored_ts)
+    description: "Nombre de trajets scorés par minute : activité du pipeline temps réel."
+    donnees_personnelles: non
+    qualite: publication idempotente
+    retention: remplacée à chaque publication
+    acces: mw_analyste, mw_ingestion
+    amont: [gold.predictions]
+    colonnes: {scored_minute: timestamp, model_version: string, n_scored: long}
+
+  serving.v_monitoring_zone:
+    stockage: vue PostgreSQL
+    proprietaire: S
+    source: serving.monitoring_hourly ⋈ serving.zones ⋈ serving.v_model_versions
+    description: Monitoring heure × zone avec libellés et seuil d'alerte ; cellules < 10 trajets retirées.
+    donnees_personnelles: non
+    qualite: vérifié à chaque publication (aucune ligne n_trips < 10 visible par mw_lecture)
+    retention: vue
+    acces: mw_lecture (Superset, Grafana), mw_analyste
+    amont: [serving.monitoring_hourly, serving.zones, serving.v_model_versions]
+
+  serving.v_kpi_hourly:
+    stockage: vue PostgreSQL
+    proprietaire: S
+    source: serving.v_monitoring_zone (zone 0)
+    description: KPI horaires toutes zones (Grafana).
+    donnees_personnelles: non
+    retention: vue
+    acces: mw_lecture, mw_analyste
+    amont: [serving.v_monitoring_zone]
+
+  serving.v_kpi_daily:
+    stockage: vue PostgreSQL
+    proprietaire: S
+    source: serving.v_monitoring_zone (zone 0)
+    description: KPI journaliers par version (Superset) — MAE/RMSE pondérées, PSI, risque, heures en alerte.
+    donnees_personnelles: non
+    retention: vue
+    acces: mw_lecture, mw_analyste
+    amont: [serving.v_monitoring_zone]
+
+  serving.v_alerts:
+    stockage: vue PostgreSQL
+    proprietaire: S
+    source: serving.v_monitoring_zone
+    description: "Cases zone × heure en alerte (≥ 10 trajets) : liste « à examiner »."
+    donnees_personnelles: non
+    retention: vue
+    acces: mw_lecture, mw_analyste
+    amont: [serving.v_monitoring_zone]
+
+  serving.v_model_versions:
+    stockage: vue PostgreSQL
+    proprietaire: S
+    source: serving.model_versions
+    description: Versions et seuil d'alerte (MAE de test × 1,3, D-06).
+    donnees_personnelles: non
+    retention: vue
+    acces: mw_lecture, mw_analyste
+    amont: [serving.model_versions]
+
+  serving.v_predictions_minute:
+    stockage: vue PostgreSQL
+    proprietaire: S
+    source: serving.predictions_minute
+    description: Agrégat à la minute, minutes < 10 trajets retirées.
+    donnees_personnelles: non
+    retention: vue
+    acces: mw_lecture, mw_analyste
+    amont: [serving.predictions_minute]
+
+  serving.v_scoring_activity:
+    stockage: vue PostgreSQL
+    proprietaire: S
+    source: serving.scoring_activity
+    description: Activité du scoring par minute.
+    donnees_personnelles: non
+    retention: vue
+    acces: mw_lecture, mw_analyste
+    amont: [serving.scoring_activity]
+
+sources_externes:
+  source.tlc_parquet_2024: Parquet yellow_tripdata_2024-10/11/12 (CDN NYC TLC, licence publique)
+  source.trips_2025_kafka: rejeu des Parquet 2025 → PostgreSQL trips_2025 → Debezium → topic modelwatch.public.trips_2025
+  source.tlc_zones: taxi_zone_lookup.csv (NYC TLC)
+  mlflow.duration_gbt: registre MLflow, modèle 1 (régression GBT)
+  mlflow.degradation_lr: registre MLflow, modèle 2 (régression logistique)
+  mlflow.registry: registre MLflow (versions, alias production)
+
+consommateurs:
+  superset: [serving.v_kpi_daily, serving.v_monitoring_zone, serving.v_alerts, serving.v_model_versions]
+  grafana: [serving.v_kpi_hourly, serving.v_predictions_minute, serving.v_scoring_activity, serving.v_alerts, serving.v_model_versions]
