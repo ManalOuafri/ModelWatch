@@ -1,0 +1,23 @@
+{
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "tasks.max": "1",
+  "database.hostname": "postgres",
+  "database.port": "5432",
+  "database.user": "${env:POSTGRES_USER}",
+  "database.password": "${env:POSTGRES_PASSWORD}",
+  "database.dbname": "${env:POSTGRES_DB}",
+  "topic.prefix": "modelwatch",
+  "plugin.name": "pgoutput",
+  "slot.name": "modelwatch_trips_2025",
+  "publication.name": "modelwatch_trips_2025",
+  "publication.autocreate.mode": "filtered",
+  "table.include.list": "public.trips_2025",
+  "snapshot.mode": "initial",
+  "decimal.handling.mode": "double",
+  "time.precision.mode": "adaptive_time_microseconds",
+  "tombstones.on.delete": "false",
+  "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "key.converter.schemas.enable": "false",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "value.converter.schemas.enable": "false"
+}

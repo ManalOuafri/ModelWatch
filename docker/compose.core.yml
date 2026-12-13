@@ -4,6 +4,11 @@
 #   docker compose -f docker/compose.core.yml up -d --build
 #   docker compose -f docker/compose.core.yml exec spark-master spark-submit docker/spark/smoke_delta.py
 #
+# Chaîne temps réel (profil `streaming`, D-07) : table trips_2025, connecteur Debezium, rejeu 2025.
+#
+#   docker compose -f docker/compose.core.yml --profile streaming up -d --build
+#   docker compose -f docker/compose.core.yml logs -f replay
+#
 # Prérequis : .env à la racine (copie de .env.example) avec POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB.
 #
 # Ports sur la machine hôte :
@@ -95,6 +100,12 @@ services:
       CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
       CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
       CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      # ${env:VAR} dans les configs de connecteurs : le mot de passe reste dans .env (T1.3).
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+    env_file:
+      - path: ../.env
+        required: true
     ports:
       - "8083:8083"
     healthcheck:
@@ -129,6 +140,54 @@ services:
               "--webui-port", "8081"]
     ports:
       - "8091:8081"
+
+  # --- Profil `streaming` : chaîne temps réel (D-07) ------------------------------------------
+
+  db-init: # crée public.trips_2025 (idempotent) puis s'arrête
+    image: postgres:16.16
+    profiles: [streaming]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: ../.env
+        required: true
+    volumes:
+      - ../ingestion/replay/schema.sql:/sql/schema.sql:ro
+    entrypoint: ["sh", "-c", "PGPASSWORD=\"$$POSTGRES_PASSWORD\" psql -h postgres -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" -v ON_ERROR_STOP=1 -f /sql/schema.sql"]
+    restart: "no"
+
+  connect-register: # enregistre (ou met à jour) le connecteur Debezium puis s'arrête
+    image: quay.io/debezium/connect:2.7.4.Final # réutilisée pour son curl
+    profiles: [streaming]
+    depends_on:
+      connect:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    volumes:
+      - ../ingestion/connectors:/connectors:ro
+    entrypoint: ["curl", "-fsS", "-X", "PUT", "-H", "Content-Type: application/json",
+                 "--data", "@/connectors/trips_2025.json",
+                 "http://connect:8083/connectors/trips_2025/config"]
+    restart: "no"
+
+  replay: # rejoue les trajets 2025 dans trips_2025 (T1.3, D-02)
+    build: ./replay
+    image: modelwatch/replay:3.11.16
+    profiles: [streaming]
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    env_file:
+      - path: ../.env # identifiants PostgreSQL, REPLAY_SPEEDUP, REPLAY_SAMPLE_RATE, REPLAY_START
+        required: true
+    environment:
+      POSTGRES_HOST: postgres
+    volumes:
+      - ..:/opt/modelwatch:ro
+    restart: on-failure # code 0 en fin de rejeu ou sur docker stop : pas de redémarrage
+    stop_grace_period: 30s # laisse finir le lot en cours
 
 volumes:
   pgdata:
