@@ -189,6 +189,18 @@ services:
     restart: on-failure # code 0 en fin de rejeu ou sur docker stop : pas de redémarrage
     stop_grace_period: 30s # laisse finir le lot en cours
 
+  # Jobs Spark continus : chacun en local[1] dans son conteneur, pour laisser les cœurs du
+  # cluster (spark-worker) aux jobs batch (T1.4).
+  bronze-stream: # Kafka -> bronze.trips (_source = stream), reprise par checkpoint
+    <<: *spark
+    profiles: [streaming]
+    depends_on:
+      connect-register:
+        condition: service_completed_successfully
+    command: ["spark-submit", "--master", "local[1]", "--driver-memory", "768m",
+              "spark/bronze/ingest_stream.py"]
+    stop_grace_period: 30s
+
 volumes:
   pgdata:
   kafkadata:
