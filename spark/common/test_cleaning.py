@@ -127,21 +127,25 @@ def test_trip_id_depend_du_sel(spark):
 # --- règles de validation -------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "overrides, reason",
-    [
-        ({"PULocationID": None}, "colonne_obligatoire_nulle"),
-        ({"_source": "autre"}, "source_inconnue"),
-        ({"total_amount": -22.7}, "montant_negatif"),
-        ({"DOLocationID": 266}, "zone_hors_1_265"),
-        ({"tpep_pickup_datetime": datetime(2009, 1, 1, 0, 35),
-          "tpep_dropoff_datetime": datetime(2009, 1, 1, 0, 50)}, "date_hors_periode"),
-        ({"tpep_dropoff_datetime": datetime(2024, 10, 1, 7, 50)}, "depart_apres_arrivee"),
-        ({"trip_distance": -1.0}, "distance_negative"),
-        ({"tpep_dropoff_datetime": datetime(2024, 10, 1, 8, 0, 30)}, "duree_hors_1_180"),
-        ({"tpep_dropoff_datetime": datetime(2024, 10, 1, 11, 1)}, "duree_hors_1_180"),
-    ],
-)
+#: Une ligne en défaut par règle (réutilisé par les tests de la suite GE, quality/).
+RULE_CASES = [
+    ({"PULocationID": None}, "colonne_obligatoire_nulle"),
+    ({"_source": "autre"}, "source_inconnue"),
+    ({"total_amount": -22.7}, "montant_negatif"),
+    ({"DOLocationID": 266}, "zone_hors_1_265"),
+    ({"tpep_pickup_datetime": datetime(2009, 1, 1, 0, 35),
+      "tpep_dropoff_datetime": datetime(2009, 1, 1, 0, 50)}, "date_hors_periode"),
+    ({"tpep_dropoff_datetime": datetime(2024, 10, 1, 7, 50)}, "depart_apres_arrivee"),
+    ({"trip_distance": -1.0}, "distance_negative"),
+    ({"tpep_dropoff_datetime": datetime(2024, 10, 1, 8, 0, 30)}, "duree_hors_1_180"),
+    ({"tpep_dropoff_datetime": datetime(2024, 10, 1, 11, 1)}, "duree_hors_1_180"),
+    ({"trip_distance": 40.0}, "vitesse_aberrante"),  # 40 mi en 25 min = 96 mph
+    ({"tpep_dropoff_datetime": datetime(2024, 10, 1, 9, 30), "trip_distance": 1.0},
+     "trajet_immobile"),  # 1 mi en 90 min = 0,67 mph
+]
+
+
+@pytest.mark.parametrize("overrides, reason", RULE_CASES)
 def test_chaque_regle_rejette_avec_sa_raison(spark, overrides, reason):
     df = add_duration(standardize(bronze_df(spark, bronze_row(**overrides))))
     valid, rejected = split_valid(df, BATCH_PERIOD)
@@ -172,13 +176,26 @@ def test_paire_trajet_et_annulation(spark):
 def test_bornes_incluses(spark):
     df = add_duration(standardize(bronze_df(
         spark,
-        bronze_row(tpep_dropoff_datetime=datetime(2024, 10, 1, 8, 1)),  # 1 min
-        bronze_row(tpep_dropoff_datetime=datetime(2024, 10, 1, 11, 0)),  # 180 min
+        bronze_row(tpep_dropoff_datetime=datetime(2024, 10, 1, 8, 1), trip_distance=0.5),  # 1 min
+        bronze_row(tpep_dropoff_datetime=datetime(2024, 10, 1, 11, 0), trip_distance=30.0),  # 180 min
+        # Vitesses aux bornes : 80 mph pile, et 1 mph pile sur plus d'une heure.
+        bronze_row(tpep_dropoff_datetime=datetime(2024, 10, 1, 8, 30), trip_distance=40.0),
+        bronze_row(tpep_dropoff_datetime=datetime(2024, 10, 1, 10, 0), trip_distance=2.0),
         bronze_row(tpep_pickup_datetime=datetime(2024, 12, 31, 23, 50),
                    tpep_dropoff_datetime=datetime(2025, 1, 1, 0, 10)),  # dernier jour du batch
     )))
     valid, rejected = split_valid(df, BATCH_PERIOD)
-    assert (valid.count(), rejected.count()) == (3, 0)
+    assert (valid.count(), rejected.count()) == (5, 0)
+
+
+def test_distance_nulle_acceptee_sauf_trajet_immobile(spark):
+    df = add_duration(standardize(bronze_df(
+        spark,
+        bronze_row(trip_distance=0.0),  # 25 min, 0 mi : gardé (D-05)
+        bronze_row(trip_distance=0.0, tpep_dropoff_datetime=datetime(2024, 10, 1, 9, 30)),  # 90 min
+    )))
+    valid, rejected = split_valid(df, BATCH_PERIOD)
+    assert (valid.count(), rejected.first()[REJECT_REASON]) == (1, "trajet_immobile")
 
 
 # --- to_silver -------------------------------------------------------------------

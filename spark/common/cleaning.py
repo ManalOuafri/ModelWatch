@@ -57,6 +57,11 @@ RULE_COLUMNS: dict[str, DataType] = {"total_amount": DoubleType()}
 DURATION_MIN_MINUTES = 1.0
 DURATION_MAX_MINUTES = 180.0
 
+#: Vitesses (D-05, proposées par H, acceptées le 13/12). Reprises par la suite GE.
+SPEED_MAX_MPH = 80.0  # au-delà : erreur de compteur ou de distance (vitesse_aberrante)
+IDLE_MIN_MINUTES = 60.0  # trajet de plus d'une heure…
+IDLE_MAX_MPH = 1.0  # … à moins de 1 mph : compteur resté allumé (trajet_immobile)
+
 #: Périodes de chaque chemin (bornes incluses, date de départ du trajet).
 #: Frontière batch / speed au 01/01/2025 (§0).
 Period = tuple[date, date]
@@ -64,6 +69,10 @@ BATCH_PERIOD: Period = (date(2024, 10, 1), date(2024, 12, 31))
 STREAM_PERIOD: Period = (date(2025, 1, 1), date(2025, 2, 28))
 
 REJECT_REASON = "_reject_reason"
+
+#: Colonnes qui ne doivent jamais être nulles à l'entrée de Silver (règle colonne_obligatoire_nulle).
+REQUIRED_COLUMNS = ("pickup_ts", "dropoff_ts", "pu_zone_id", "do_zone_id", "trip_distance_mi",
+                    "_source", "_ingestion_ts")
 
 
 # ---------------------------------------------------------------------------
@@ -103,6 +112,11 @@ def add_duration(df: DataFrame) -> DataFrame:
     return df.withColumn("duration_min", seconds / 60.0)
 
 
+def speed_mph() -> Column:
+    """Vitesse moyenne en mph ; nulle si la durée n'est pas positive (cas traité par duree_hors_1_180)."""
+    return F.when(F.col("duration_min") > 0, F.col("trip_distance_mi") / (F.col("duration_min") / 60.0))
+
+
 # ---------------------------------------------------------------------------
 # 3. Règles de validation (une seule définition pour Silver, la quarantaine et GE)
 # ---------------------------------------------------------------------------
@@ -111,14 +125,13 @@ def add_duration(df: DataFrame) -> DataFrame:
 def validation_rules(period: Period) -> dict[str, Column]:
     """Règles nommées, dans l'ordre d'évaluation : chaque Column vaut True si la ligne est valide.
 
-    Règles de base de T1.5 + `montant_negatif` (T1.1, à confirmer par H dans D-05) ;
-    les autres règles de H (D-05) s'ajouteront ici.
+    Règles de base de T1.5, `montant_negatif` (T1.1) et les deux règles de vitesse de H
+    (D-05). La suite Great Expectations (quality/great_expectations/) reprend les mêmes
+    seuils : une règle ajoutée ici doit l'être aussi là-bas (un test le vérifie).
     """
     start, end = period
-    required = ["pickup_ts", "dropoff_ts", "pu_zone_id", "do_zone_id", "trip_distance_mi",
-                "_source", "_ingestion_ts"]
     return {
-        "colonne_obligatoire_nulle": reduce(and_, [F.col(c).isNotNull() for c in required]),
+        "colonne_obligatoire_nulle": reduce(and_, [F.col(c).isNotNull() for c in REQUIRED_COLUMNS]),
         "source_inconnue": F.col("_source").isin(*SOURCES),
         # Montant négatif = écriture d'annulation/remboursement d'un trajet déjà présent
         # (même trip_id), pas un nouveau trajet. Montant absent : pas une annulation.
@@ -129,6 +142,11 @@ def validation_rules(period: Period) -> dict[str, Column]:
         "depart_apres_arrivee": F.col("pickup_ts") < F.col("dropoff_ts"),
         "distance_negative": F.col("trip_distance_mi") >= 0,
         "duree_hors_1_180": F.col("duration_min").between(DURATION_MIN_MINUTES, DURATION_MAX_MINUTES),
+        # Vitesse nulle (durée ≤ 0 ou distance absente) : déjà rejetée par une règle précédente.
+        "vitesse_aberrante": speed_mph().isNull() | (speed_mph() <= SPEED_MAX_MPH),
+        "trajet_immobile": (F.col("duration_min") <= IDLE_MIN_MINUTES)
+        | speed_mph().isNull()
+        | (speed_mph() >= IDLE_MAX_MPH),
     }
 
 

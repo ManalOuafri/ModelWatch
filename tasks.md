@@ -251,7 +251,7 @@ Quand tu commences ou finis une tâche :
 | T1.2 | Échantillon `sample/silver_trips` (1 semaine d'oct. 2024) | M | 08/12 | 08/12 | T1.1 (son bloc) | ✅ |
 | T1.3 | Rejeu 2025 → PostgreSQL + connecteur Debezium → Kafka | M | 08/12 | 09/12 | compose.core | ✅ |
 | T1.4 | Bronze batch + Bronze streaming | M | 08/12 | 09/12 | son bloc | ✅ |
-| T1.5 | Suite Great Expectations à l'entrée de Silver + quarantaine | M | 08/12 | 09/12 | son bloc | ⬜ |
+| T1.5 | Suite Great Expectations à l'entrée de Silver + quarantaine | M | 08/12 | 09/12 | son bloc | ✅ |
 | T1.6 | Silver batch + streaming (typage, dédup, GE) | M | 09/12 | 09/12 | son bloc | ⬜ |
 | T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ✅ |
 | T1.8 | Scoring + MAE/PSI en batch, écrits au format du contrat | H | 09/12 | 09/12 | échantillon | ✅ |
@@ -363,10 +363,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** nombre de lignes de Bronze batch = celui des fichiers ; le streaming survit à un redémarrage.
 - **Trace :** 13/12 · Manal · `manal/T1.4-bronze` · `lakehouse/bronze/trips` (Delta), interne au bloc M (hors contrat), schéma et conversions partagés dans `spark/common/bronze.py` : 20 colonnes TLC aux noms d'origine (horodatages `TIMESTAMP_NTZ`, `cbd_congestion_fee` nulle en 2024) + `_source`, `_ingestion_ts` + lignage `_source_file` / `_op` / `_replay_id` / `_kafka_offset` ; partitionnée par `_source`. **Batch** (`spark-submit spark/bronze/ingest_batch.py`, ~2 min 20) : **11 148 511 lignes** = métadonnées des 3 Parquet, mois par mois ; relance → même total (replaceWhere sur la partition batch). **Streaming** (service `bronze-stream`, profil `streaming`, `local[1]` pour laisser le cluster au batch) : microsecondes Debezium → heure locale NY sans décalage ; tous les événements gardés (`c`, `r` du snapshot, …), le tri se fera en Silver. Testé : arrêt/redémarrage pendant le rejeu → 26 696 lignes = 26 696 offsets distincts = 26 696 messages ; batch relancé pendant le streaming → aucun conflit Delta, 70 722 = 70 722. Tests : `spark/common/test_bronze.py` (4), 38 tests au total. À savoir : la RAM est juste avec tout le profil `streaming` + un job batch (rejeu ~1 Go, bronze-stream ~1 Go).
 
-#### T1.5 — Great Expectations — M — ⬜
+#### T1.5 — Great Expectations — M — ✅
 - **Quoi :** suite dans `quality/great_expectations/`, appliquée à l'entrée de Silver. Règles : durée entre 1 et 180 min, distance ≥ 0, zones dans 1..265, pickup < dropoff, dates dans la période, colonnes obligatoires non nulles (+ règles de D-05). Rejets → `silver.quarantine`.
 - **Fini quand :** rapport GE (Data Docs) généré, taux de rejet noté dans la Trace.
-- **Trace :**
+- **Trace :** 13/12 · Manal · `manal/T1.5-great-expectations` · Règles D-05 de H ajoutées à `validation_rules` (`vitesse_aberrante` > 80 mph, `trajet_immobile` > 60 min et < 1 mph), 10 règles au total. Suite GE (`quality/great_expectations/suite.py`) : une expectation native par règle (nom de la règle dans `meta.regle`, description en français), seuils importés de `cleaning.py`, jamais recopiés ; un test vérifie que chaque règle a son expectation et que GE signale la même règle que la quarantaine. **`quality/run_checks.py`** : `--layer bronze` informatif, `--layer silver` **bloquant** (code 1 si une ligne échoue, + `trip_id` unique) ; Data Docs dans `lakehouse/quality/gx/uncommitted/data_docs/local_site/index.html` (hors Git) ; statistiques d'usage GX coupées. **Taux de rejet, Bronze batch 2024 (11 148 511 lignes) : 318 921 lignes en quarantaine = 2,86 %** — `montant_negatif` 192 485 (1,73 %), `duree_hors_1_180` 117 566 (1,05 %), `depart_apres_arrivee` 4 065, `trajet_immobile` 3 852, `vitesse_aberrante` 929 (mêmes chiffres que H dans D-05), `date_hors_periode` 24 ; 4 min pour toute la suite. Contrôle bloquant testé : échantillon de T1.2 (construit avant les 2 règles) → code 1 (65 + 303 lignes) ; échantillon reconstruit (842 306 lignes) → code 0. Bug trouvé et corrigé : GE lisait une borne `datetime` en UTC (31 308 faux rejets le 31/12 après 19 h) → contrôle sur `pickup_date`. Quarantaine : `spark/common/quarantine.py` (`lakehouse/silver/quarantine`, hors contrat, partitionnée par `_source`), alimentée par `build_silver.py` en T1.6. Tests : 17 nouveaux (`quality/`, `test_quarantine.py`, 2 cas de règles).
 
 #### T1.6 — Silver — M — ⬜
 - **Quoi :** `silver.trips` typée, dédupliquée sur `trip_id`, contrôlée par GE, pour les deux chemins. Annoncer R2 dans le Journal.
@@ -517,7 +517,7 @@ Quand tu commences ou finis une tâche :
 |---|---|---|
 | Ingestion en flux (Kafka Connect / Debezium) | T1.3, T1.4 | ✅ |
 | Lakehouse Delta Lake, médaillon Bronze/Silver/Gold | T1.4, T1.6, T2.1 | ⬜ |
-| Great Expectations à l'entrée de Silver | T1.5 | ⬜ |
+| Great Expectations à l'entrée de Silver | T1.5 | ✅ |
 | Cube analytique Spark SQL | T2.7 | ⬜ |
 | ≥ 1 modèle Spark MLlib + feature engineering | T0.6, T1.7, T2.3, T2.6 | ⬜ |
 | DAG Airflow sur toute la chaîne + MLflow | T1.9, T2.11, T2.3 | ⬜ |
@@ -655,3 +655,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Manal · T1.3 · 🔄 · manal/T1.3-rejeu · début du rejeu 2025 (PostgreSQL → Debezium → Kafka)
 - 2026-12-13 · Manal · T1.3 · ✅ · manal/T1.3-rejeu · rejeu + Debezium OK : topic `modelwatch.public.trips_2025`, 1 057 916 trajets, arrêt/reprise sans doublon testé
 - 2026-12-13 · Manal · T1.4 · ✅ · manal/T1.4-bronze · Bronze batch 11 148 511 lignes = fichiers ; Bronze streaming (service `bronze-stream`) sans perte ni doublon après redémarrage ; exigence « ingestion en flux » cochée
+- 2026-12-13 · Manal · T1.5 · ✅ · manal/T1.5-great-expectations · suite GE + `quality/run_checks.py` (silver bloquant), 2,86 % de rejets sur Bronze 2024, quarantaine prête pour T1.6
+- 2026-12-13 · Manal · D-05 · ✅ · manal/T1.5-great-expectations · `vitesse_aberrante` et `trajet_immobile` actives dans `to_silver` ; **H : relancer `spark/silver/build_sample.py` pour ton échantillon local (368 lignes en moins sur la semaine, 842 306)**
