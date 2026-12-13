@@ -201,6 +201,34 @@ services:
               "spark/bronze/ingest_stream.py"]
     stop_grace_period: 30s
 
+  silver-stream: # bronze.trips (stream) -> silver.trips (MERGE sur trip_id) + quarantaine (T1.6)
+    <<: *spark
+    profiles: [streaming]
+    depends_on:
+      connect-register:
+        condition: service_completed_successfully
+    command: ["spark-submit", "--master", "local[1]", "--driver-memory", "768m",
+              "spark/silver/build_silver.py", "--mode", "stream"]
+    stop_grace_period: 30s
+
+  # Scoring streaming de H (T2.4, ml/scoring/score_stream.py) : profil à part, car il demande le
+  # serveur MLflow de docker/compose.ops.yml (S) et un modèle `production` dans le registre.
+  #   docker compose -f docker/compose.ops.yml up -d mlflow
+  #   docker compose -f docker/compose.core.yml --profile streaming --profile scoring up -d
+  score-stream: # silver.trips (stream) -> gold.predictions
+    <<: *spark
+    profiles: [scoring]
+    environment:
+      PYTHONPATH: /opt/modelwatch
+      LAKEHOUSE_ROOT: /opt/modelwatch/lakehouse
+      PYSPARK_PYTHON: python3
+      SPARK_NO_DAEMONIZE: "true"
+      SPARK_WORKER_DIR: /tmp/spark-work
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    command: ["spark-submit", "--master", "local[1]", "--driver-memory", "1g",
+              "ml/scoring/score_stream.py"]
+    stop_grace_period: 30s
+
 volumes:
   pgdata:
   kafkadata:

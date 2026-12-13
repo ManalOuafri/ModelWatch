@@ -252,7 +252,7 @@ Quand tu commences ou finis une tâche :
 | T1.3 | Rejeu 2025 → PostgreSQL + connecteur Debezium → Kafka | M | 08/12 | 09/12 | compose.core | ✅ |
 | T1.4 | Bronze batch + Bronze streaming | M | 08/12 | 09/12 | son bloc | ✅ |
 | T1.5 | Suite Great Expectations à l'entrée de Silver + quarantaine | M | 08/12 | 09/12 | son bloc | ✅ |
-| T1.6 | Silver batch + streaming (typage, dédup, GE) | M | 09/12 | 09/12 | son bloc | ⬜ |
+| T1.6 | Silver batch + streaming (typage, dédup, GE) | M | 09/12 | 09/12 | son bloc | ✅ |
 | T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ✅ |
 | T1.8 | Scoring + MAE/PSI en batch, écrits au format du contrat | H | 09/12 | 09/12 | échantillon | ✅ |
 | T1.9 | DAG Airflow avec tous les points d'entrée du §2.4 (`echo` si absents) | S | 08/12 | 09/12 | contrat | ⬜ |
@@ -368,10 +368,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** rapport GE (Data Docs) généré, taux de rejet noté dans la Trace.
 - **Trace :** 13/12 · Manal · `manal/T1.5-great-expectations` · Règles D-05 de H ajoutées à `validation_rules` (`vitesse_aberrante` > 80 mph, `trajet_immobile` > 60 min et < 1 mph), 10 règles au total. Suite GE (`quality/great_expectations/suite.py`) : une expectation native par règle (nom de la règle dans `meta.regle`, description en français), seuils importés de `cleaning.py`, jamais recopiés ; un test vérifie que chaque règle a son expectation et que GE signale la même règle que la quarantaine. **`quality/run_checks.py`** : `--layer bronze` informatif, `--layer silver` **bloquant** (code 1 si une ligne échoue, + `trip_id` unique) ; Data Docs dans `lakehouse/quality/gx/uncommitted/data_docs/local_site/index.html` (hors Git) ; statistiques d'usage GX coupées. **Taux de rejet, Bronze batch 2024 (11 148 511 lignes) : 318 921 lignes en quarantaine = 2,86 %** — `montant_negatif` 192 485 (1,73 %), `duree_hors_1_180` 117 566 (1,05 %), `depart_apres_arrivee` 4 065, `trajet_immobile` 3 852, `vitesse_aberrante` 929 (mêmes chiffres que H dans D-05), `date_hors_periode` 24 ; 4 min pour toute la suite. Contrôle bloquant testé : échantillon de T1.2 (construit avant les 2 règles) → code 1 (65 + 303 lignes) ; échantillon reconstruit (842 306 lignes) → code 0. Bug trouvé et corrigé : GE lisait une borne `datetime` en UTC (31 308 faux rejets le 31/12 après 19 h) → contrôle sur `pickup_date`. Quarantaine : `spark/common/quarantine.py` (`lakehouse/silver/quarantine`, hors contrat, partitionnée par `_source`), alimentée par `build_silver.py` en T1.6. Tests : 17 nouveaux (`quality/`, `test_quarantine.py`, 2 cas de règles).
 
-#### T1.6 — Silver — M — ⬜
+#### T1.6 — Silver — M — ✅
 - **Quoi :** `silver.trips` typée, dédupliquée sur `trip_id`, contrôlée par GE, pour les deux chemins. Annoncer R2 dans le Journal.
 - **Fini quand :** Silver alimentée en batch et en streaming, sans doublon, et `check_schema` passe.
-- **Trace :**
+- **Trace :** 13/12 · Manal · `manal/T1.6-silver` · `spark/silver/build_silver.py`, les deux modes passent par `to_silver`. **Batch** (`--mode batch`, ~25 min) : Bronze 11 148 511 → **`silver.trips` 10 822 569 lignes 2024**, quarantaine 318 921 (2,86 %), 7 021 doublons retirés ; **suite GE `silver` passée avant l'écriture (17 expectations OK, bloquante)** ; écriture `replaceWhere` sur les dates 2024, un fichier par jour (92) ; relu avec `check_schema(..., check_nulls=True)`. **Stream** (service `silver-stream`, profil `streaming`, `local[1]`) : flux Delta sur Bronze `_source = stream` (`skipChangeCommits`), événements `c`/`r`, micro-lots `foreachBatch` → **MERGE « insérer si le trip_id est absent »** limité aux dates du lot (aucun doublon, pas de conflit avec le batch) + quarantaine en ajout idempotent (`txnVersion`). Testé : arrêt/redémarrage de `silver-stream` pendant le rejeu → topic 111 981 = Bronze stream 111 981 = Silver 107 718 + quarantaine 4 263 ; **`trip_id` unique sur toute la table (10 930 287 lignes)** ; `run_checks --layer silver --source stream` OK. Rejets 2025 : 3,8 % (`montant_negatif` 2,6 %, plus fréquent qu'en 2024 : à suivre en T2.2). Service `score-stream` (H, T2.4) ajouté dans un profil à part `scoring` (demande MLflow de S + un modèle `production`), pas testé ici (pas de registre sur ce poste). À savoir : un `replaceWhere` du batch réécrit des fichiers de `silver.trips` → un lecteur en flux de Silver doit avoir `skipChangeCommits` (H prévenue). Petits fichiers en stream (un par jour et par micro-lot) : `OPTIMIZE` à prévoir (T2.2).
 
 #### T1.7 — Baseline + modèle 1 — H — ✅
 - **Quoi :** baseline = durée médiane par paire de zones ; GBT ou RF ; split temporel (ex. oct.–nov. train, 1re moitié de déc. validation, 2e moitié test) ; suivi MLflow via `MLFLOW_TRACKING_URI` (local d'abord). Démarrer sur les Parquet bruts, puis passer sur l'échantillon dès R1.
@@ -516,7 +516,7 @@ Quand tu commences ou finis une tâche :
 | Exigence CDC | Tâches | Couvert ? |
 |---|---|---|
 | Ingestion en flux (Kafka Connect / Debezium) | T1.3, T1.4 | ✅ |
-| Lakehouse Delta Lake, médaillon Bronze/Silver/Gold | T1.4, T1.6, T2.1 | ⬜ |
+| Lakehouse Delta Lake, médaillon Bronze/Silver/Gold | T1.4, T1.6, T2.1 | 🔄 Bronze, Silver faits ; Gold en T2.1 |
 | Great Expectations à l'entrée de Silver | T1.5 | ✅ |
 | Cube analytique Spark SQL | T2.7 | ⬜ |
 | ≥ 1 modèle Spark MLlib + feature engineering | T0.6, T1.7, T2.3, T2.6 | ⬜ |
@@ -595,7 +595,7 @@ Quand tu commences ou finis une tâche :
 | Date | Tâche / bloc | Problème | Responsable | Résolu ? |
 |---|---|---|---|---|
 | 2026-12-07 | T3.3, T2.9, D-06 (H, S) | Sur les vraies données, la MAE de `duration_gbt-v1` **ne monte pas** après le 05/01/2025 (4,77 min en déc. → 4,40 en janv.) : le péage raccourcit les trajets, le modèle passe de −2,1 à +2,7 min de biais. Une alerte « MAE > seuil » ne se déclenchera pas sur la semaine du 05/01 (critère de T2.9, scénario de démo). La dérive est visible dans le PSI (×2) et le biais. Pistes : alerter aussi sur le PSI et/ou ajouter une colonne `bias` à `gold.monitoring_hourly` (changement de contrat, à valider par M et S) | Hajar | ✅ 10/12 : D-06 validé, `alert` inclut le biais glissant 24 h (pas de nouvelle colonne) ; S : le critère de T2.9 (alerte sur la semaine du 05/01) est tenu par la colonne `alert` |
-| 2026-12-10 | T2.3, T2.4, T2.5, T2.7 (H) | **R2 pas annoncée** (`silver.trips` réelle, prévue le 09/12 au soir ; `lakehouse/silver/` absent) : impossible de réentraîner sur la vraie Silver (T2.3), de scorer en streaming (T2.4), de produire `gold.monitoring_hourly` réelle (T2.5, donc R3) et de relancer le cube sur le réel (T2.7). En attendant, tout tourne sur l'historique de développement (Parquet bruts passés par `spark/common`, `lakehouse/dev/`) : `duration_gbt-v1`/`v2`, `degradation_lr-v2`, monitoring D-06 et cube sont prêts ; le passage au réel ne demande que `--source silver`. **M : date de R2 ?** Risque : R3 (10/12 soir) et le test de bout en bout T3.1 (11/12) décalés | Manal (R2), Hajar (R3) | ⬜ |
+| 2026-12-10 | T2.3, T2.4, T2.5, T2.7 (H) | **R2 pas annoncée** (`silver.trips` réelle, prévue le 09/12 au soir ; `lakehouse/silver/` absent) : impossible de réentraîner sur la vraie Silver (T2.3), de scorer en streaming (T2.4), de produire `gold.monitoring_hourly` réelle (T2.5, donc R3) et de relancer le cube sur le réel (T2.7). En attendant, tout tourne sur l'historique de développement (Parquet bruts passés par `spark/common`, `lakehouse/dev/`) : `duration_gbt-v1`/`v2`, `degradation_lr-v2`, monitoring D-06 et cube sont prêts ; le passage au réel ne demande que `--source silver`. **M : date de R2 ?** Risque : R3 (10/12 soir) et le test de bout en bout T3.1 (11/12) décalés | Manal (R2), Hajar (R3) | ✅ 13/12 : R2 atteinte (T1.6) |
 
 ---
 
@@ -657,3 +657,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Manal · T1.4 · ✅ · manal/T1.4-bronze · Bronze batch 11 148 511 lignes = fichiers ; Bronze streaming (service `bronze-stream`) sans perte ni doublon après redémarrage ; exigence « ingestion en flux » cochée
 - 2026-12-13 · Manal · T1.5 · ✅ · manal/T1.5-great-expectations · suite GE + `quality/run_checks.py` (silver bloquant), 2,86 % de rejets sur Bronze 2024, quarantaine prête pour T1.6
 - 2026-12-13 · Manal · D-05 · ✅ · manal/T1.5-great-expectations · `vitesse_aberrante` et `trajet_immobile` actives dans `to_silver` ; **H : relancer `spark/silver/build_sample.py` pour ton échantillon local (368 lignes en moins sur la semaine, 842 306)**
+- 2026-12-13 · Manal · T1.6 · ✅ · manal/T1.6-silver · `silver.trips` batch (10 822 569 lignes 2024, GE bloquant avant écriture) + stream (MERGE sur trip_id, service `silver-stream`) ; arrêt/redémarrage sans perte ni doublon ; quarantaine alimentée
+- 2026-12-13 · Manal · R2 · ✅ · manal/T1.6-silver · **R2 atteinte : `silver.trips` réelle** (`lakehouse/silver/trips`, batch 2024 + stream 2025) ; blocage §10 de H résolu ; **H : passer en `--source silver` ; ajouter `.option("skipChangeCommits", "true")` à la lecture en flux de `score_stream.py` (sinon arrêt « data update » à chaque relance du batch Silver) ; service `score-stream` prêt dans le profil `scoring`**
