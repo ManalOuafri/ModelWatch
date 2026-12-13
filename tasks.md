@@ -250,7 +250,7 @@ Quand tu commences ou finis une tâche :
 | T1.1 | Module partagé `spark/common` (nettoyage, `duration_min`, `trip_id`, contrôle de schéma) | M | 07/12 | 08/12 | contrat | ✅ |
 | T1.2 | Échantillon `sample/silver_trips` (1 semaine d'oct. 2024) | M | 08/12 | 08/12 | T1.1 (son bloc) | ✅ |
 | T1.3 | Rejeu 2025 → PostgreSQL + connecteur Debezium → Kafka | M | 08/12 | 09/12 | compose.core | ✅ |
-| T1.4 | Bronze batch + Bronze streaming | M | 08/12 | 09/12 | son bloc | ⬜ |
+| T1.4 | Bronze batch + Bronze streaming | M | 08/12 | 09/12 | son bloc | ✅ |
 | T1.5 | Suite Great Expectations à l'entrée de Silver + quarantaine | M | 08/12 | 09/12 | son bloc | ⬜ |
 | T1.6 | Silver batch + streaming (typage, dédup, GE) | M | 09/12 | 09/12 | son bloc | ⬜ |
 | T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ✅ |
@@ -358,10 +358,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** les insertions arrivent dans le topic, et le rejeu peut s'arrêter et repartir sans doublons.
 - **Trace :** 13/12 · Manal · `manal/T1.3-rejeu` · lancement : `docker compose -f docker/compose.core.yml --profile streaming up -d --build` (db-init crée `trips_2025`, connect-register fait un `PUT` du connecteur, puis le rejeu). Topic **`modelwatch.public.trips_2025`**, messages JSON Debezium sans schéma (`op`, `after`, …), clé `{"replay_id": …}` ; horodatages en microsecondes « comme si UTC » = heure locale NY (à convertir en Bronze, T1.4). Échantillon 15 % = **1 057 916 trajets** (521 285 janv. + 536 631 fév.), `replay_id` = aaaamm·10⁸ + rang dans le Parquet. Testé : arrêt en cours (`docker stop`, code 0) puis reprise → 1 057 916 lignes = 1 057 916 `replay_id` distincts ; relance après la fin → 0 insertion. Horaires aberrants insérés en début/fin de rejeu sans modification (rejetés en Silver). Mot de passe du connecteur via `${env:…}`, jamais dans le JSON.
 
-#### T1.4 — Bronze — M — ⬜
+#### T1.4 — Bronze — M — ✅
 - **Quoi :** batch : Parquet 2024 → `bronze.trips` ; streaming : Kafka → `bronze.trips` avec checkpoint. Sans perte, avec `_ingestion_ts` et `_source`.
 - **Fini quand :** nombre de lignes de Bronze batch = celui des fichiers ; le streaming survit à un redémarrage.
-- **Trace :**
+- **Trace :** 13/12 · Manal · `manal/T1.4-bronze` · `lakehouse/bronze/trips` (Delta), interne au bloc M (hors contrat), schéma et conversions partagés dans `spark/common/bronze.py` : 20 colonnes TLC aux noms d'origine (horodatages `TIMESTAMP_NTZ`, `cbd_congestion_fee` nulle en 2024) + `_source`, `_ingestion_ts` + lignage `_source_file` / `_op` / `_replay_id` / `_kafka_offset` ; partitionnée par `_source`. **Batch** (`spark-submit spark/bronze/ingest_batch.py`, ~2 min 20) : **11 148 511 lignes** = métadonnées des 3 Parquet, mois par mois ; relance → même total (replaceWhere sur la partition batch). **Streaming** (service `bronze-stream`, profil `streaming`, `local[1]` pour laisser le cluster au batch) : microsecondes Debezium → heure locale NY sans décalage ; tous les événements gardés (`c`, `r` du snapshot, …), le tri se fera en Silver. Testé : arrêt/redémarrage pendant le rejeu → 26 696 lignes = 26 696 offsets distincts = 26 696 messages ; batch relancé pendant le streaming → aucun conflit Delta, 70 722 = 70 722. Tests : `spark/common/test_bronze.py` (4), 38 tests au total. À savoir : la RAM est juste avec tout le profil `streaming` + un job batch (rejeu ~1 Go, bronze-stream ~1 Go).
 
 #### T1.5 — Great Expectations — M — ⬜
 - **Quoi :** suite dans `quality/great_expectations/`, appliquée à l'entrée de Silver. Règles : durée entre 1 et 180 min, distance ≥ 0, zones dans 1..265, pickup < dropoff, dates dans la période, colonnes obligatoires non nulles (+ règles de D-05). Rejets → `silver.quarantine`.
@@ -515,7 +515,7 @@ Quand tu commences ou finis une tâche :
 
 | Exigence CDC | Tâches | Couvert ? |
 |---|---|---|
-| Ingestion en flux (Kafka Connect / Debezium) | T1.3, T1.4 | ⬜ |
+| Ingestion en flux (Kafka Connect / Debezium) | T1.3, T1.4 | ✅ |
 | Lakehouse Delta Lake, médaillon Bronze/Silver/Gold | T1.4, T1.6, T2.1 | ⬜ |
 | Great Expectations à l'entrée de Silver | T1.5 | ⬜ |
 | Cube analytique Spark SQL | T2.7 | ⬜ |
@@ -654,3 +654,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Manal · — · ✅ · — · §2.4 : ligne « Scoring batch » (`ml/scoring/score_batch.py`, H) ajoutée ; **S : à prévoir dans le DAG**
 - 2026-12-13 · Manal · T1.3 · 🔄 · manal/T1.3-rejeu · début du rejeu 2025 (PostgreSQL → Debezium → Kafka)
 - 2026-12-13 · Manal · T1.3 · ✅ · manal/T1.3-rejeu · rejeu + Debezium OK : topic `modelwatch.public.trips_2025`, 1 057 916 trajets, arrêt/reprise sans doublon testé
+- 2026-12-13 · Manal · T1.4 · ✅ · manal/T1.4-bronze · Bronze batch 11 148 511 lignes = fichiers ; Bronze streaming (service `bronze-stream`) sans perte ni doublon après redémarrage ; exigence « ingestion en flux » cochée
