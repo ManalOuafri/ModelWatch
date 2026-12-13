@@ -275,7 +275,7 @@ Quand tu commences ou finis une tâche :
 | T3.2 | Catalogue complet + lignage + `governance/rgpd.md` | S | 11/12 | 11/12 | son bloc | ⬜ |
 | T3.3 | Seuil métier (D-06) + scénario de démo (semaine du 05/01/2025) | H | 11/12 | 12/12 | son bloc | 🔄 |
 | **Phase 4 — Livrables (11–13/12)** | | | | | | |
-| T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | ⬜ |
+| T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | 🔄 |
 | T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ⬜ |
 | T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | 🔄 |
 | T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ⬜ |
@@ -481,9 +481,9 @@ Quand tu commences ou finis une tâche :
 
 ### Phase 4 — Livrables
 
-#### T4.1 — Schéma d'architecture — M — ⬜
+#### T4.1 — Schéma d'architecture — M — 🔄
 - **Fini quand :** schéma dans `docs/architecture/` (source + PNG), utilisé dans le rapport et les slides.
-- **Trace :**
+- **Trace :** 13/12 · Manal · `manal/T4.1-architecture` · `docs/architecture/architecture.dot` (Graphviz) + `architecture.png` + `architecture.svg` + `README.md` (lecture du schéma, déploiement, régénération). 7 colonnes (sources → ingestion → Bronze → Silver + GE → Gold → modèles → restitution), chemin batch en bleu, temps réel en orange, pilotage (Airflow, MLflow) en pointillés ; fond des boîtes = compose core / compose ops / table Delta. Fait avant T2.1 pour le rendu demandé par la prof (compose + architecture). **Laissés vides pour S** (à compléter par elle sur le schéma) : base qui porte `serving` et outil de catalogue (D-04). Reste : intégration dans le rapport (T4.2) et les slides.
 
 #### T4.2 — Rapport : sections 1–3, 8 + assemblage — M — ⬜
 - **Fini quand :** rapport complet de 15–20 pages, relu, exporté en PDF.
@@ -659,3 +659,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Manal · D-05 · ✅ · manal/T1.5-great-expectations · `vitesse_aberrante` et `trajet_immobile` actives dans `to_silver` ; **H : relancer `spark/silver/build_sample.py` pour ton échantillon local (368 lignes en moins sur la semaine, 842 306)**
 - 2026-12-13 · Manal · T1.6 · ✅ · manal/T1.6-silver · `silver.trips` batch (10 822 569 lignes 2024, GE bloquant avant écriture) + stream (MERGE sur trip_id, service `silver-stream`) ; arrêt/redémarrage sans perte ni doublon ; quarantaine alimentée
 - 2026-12-13 · Manal · R2 · ✅ · manal/T1.6-silver · **R2 atteinte : `silver.trips` réelle** (`lakehouse/silver/trips`, batch 2024 + stream 2025) ; blocage §10 de H résolu ; **H : passer en `--source silver` ; ajouter `.option("skipChangeCommits", "true")` à la lecture en flux de `score_stream.py` (sinon arrêt « data update » à chaque relance du batch Silver) ; service `score-stream` prêt dans le profil `scoring`**
+- 2026-12-13 · Manal · T4.1 · 🔄 · manal/T4.1-architecture · schéma d'architecture dans `docs/architecture/` (source + PNG + SVG), fait avant T2.1 pour le rendu demandé par la prof ; **S : confirmer la base de `serving` et D-04, puis envoyer à la prof le compose (core + ops) et le schéma** (répartition décidée par Manal le 13/12)
