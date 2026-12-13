@@ -1,0 +1,20 @@
+# Source de données Grafana (T2.9) : base `modelwatch` d'ops-postgres, rôle mw_lecture (T2.10),
+# qui ne lit que les vues masquées serving.v_* (cellules < 10 trajets retirées).
+# Mot de passe lu dans l'environnement du conteneur (.env), jamais dans ce fichier.
+apiVersion: 1
+datasources:
+  - name: ModelWatch serving
+    uid: modelwatch-serving
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: ops-postgres:5432
+    user: mw_lecture
+    isDefault: true
+    editable: false
+    jsonData:
+      database: modelwatch
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    secureJsonData:
+      password: ${PG_ROLE_LECTURE_PASSWORD}

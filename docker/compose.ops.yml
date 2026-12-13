@@ -192,6 +192,11 @@ services:
       - "3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana
+      # T2.9 : source de données (rôle mw_lecture, mot de passe PG_ROLE_LECTURE_PASSWORD de .env)
+      # et dashboard « ModelWatch — monitoring temps réel », chargés au démarrage.
+      - ../dashboards/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../dashboards/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../dashboards/grafana/dashboards:/etc/grafana/dashboards:ro
     restart: unless-stopped
 
 volumes:
