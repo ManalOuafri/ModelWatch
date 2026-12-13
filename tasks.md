@@ -443,7 +443,7 @@ Quand tu commences ou finis une tâche :
 #### T2.8 — Superset — S — 🔄
 - **Quoi :** dashboard métier sur `serving` : les 4 KPI → décisions (§0), filtres zone/période/version. Construit sur les tables de test, puis rebranché au réel après R3 (aucun changement nécessaire si le contrat est respecté). Export JSON dans `dashboards/superset/`.
 - **Fini quand :** le dashboard s'importe sur une installation propre.
-- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · procédure dans `dashboards/superset/README.md` (connexion `mw_lecture`, 4 datasets, 7 graphiques : 4 KPI → décisions + carte de chaleur + zones à examiner + versions, filtres version/zone/arrondissement/période, rôle Gamma). Reste : construire le dashboard dans l'UI et exporter le ZIP.
+- **Trace :** 2026-12-13 · Salma · 🔄 · procédure dans `dashboards/superset/README.md`. Puis dashboard « ModelWatch — décisions » créé par l'API REST (`dashboards/superset/superset_setup.py`, idempotent) sur le Mac de Salma : base `ModelWatch serving` en `mw_lecture`, 4 datasets, 8 graphiques (MAE par version, MAE v1 vs seuil, PSI, risque modèle 2, heures en alerte, MAE par zone, zones à examiner, versions), 4 filtres natifs (période, version, zone, arrondissement) ; export `dashboards/superset/modelwatch_dashboard.zip`. Données : tables de test chargées directement dans `serving` par `scripts/seed_serving_mock.sql` (même logique que T0.8, sans Spark). Vérifié : `mw_lecture` lit les vues (62 809 lignes) et est refusé sur `serving.monitoring_hourly`. À savoir : `compose.ops.yml` force `platform: linux/amd64` pour Superset (l'image arm64 d'apache/superset:4.1.4 plante sur Mac Apple Silicon : « exec format error »). Reste : contrôle visuel du rendu et import sur une installation propre.
 
 #### T2.9 — Grafana — S — 🔄
 - **Quoi :** monitoring temps réel : lag et débit Kafka (via le compose socle), trajets scorés par minute, MAE glissante, PSI, alerte au-dessus du seuil. Provisioning dans `dashboards/grafana/`.
@@ -665,3 +665,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Salma · T1.11/T3.2 · ✅ · 559182a · catalogue généré depuis le contrat + `rgpd.md` ; **D-04 tranché** ; réponse à Manal (T4.1) : `serving` = base `modelwatch` d'ops-postgres, catalogue = YAML + HTML
 - 2026-12-13 · Salma · T2.9 · 🔄 · 559182a · Grafana provisionné (source `mw_lecture` + dashboard temps réel) ; T2.8 : procédure Superset prête
 - 2026-12-13 · Salma · T4.4 · ✅ · 559182a · sections 6–7 dans `docs/rapport/sections_6_7.md` (**M : pour l'assemblage**)
+- 2026-12-13 · Salma · T2.8 · 🔄 · — · dashboard Superset créé par API + export ZIP ; `serving` de test sans Spark (`scripts/seed_serving_mock.sql`) ; fix `platform: linux/amd64` pour Superset sur Mac M1/M2

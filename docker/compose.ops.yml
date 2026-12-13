@@ -147,6 +147,9 @@ services:
   # ---------------------------------------------------------------- Superset
   superset-init:
     <<: *env
+    # L'image arm64 d'apache/superset:4.1.4 ne démarre pas sur Mac Apple Silicon (« exec format error ») :
+    # on force amd64, exécutée par Rosetta dans Docker Desktop (activé par défaut).
+    platform: linux/amd64
     build: ./ops/superset
     image: modelwatch/superset:4.1.4
     entrypoint: ["/bin/bash", "/app/docker-init/init.sh"]
@@ -160,6 +163,7 @@ services:
 
   superset:
     <<: *env
+    platform: linux/amd64 # voir superset-init
     image: modelwatch/superset:4.1.4 # construite par superset-init
     ports:
       - "8088:8088"
