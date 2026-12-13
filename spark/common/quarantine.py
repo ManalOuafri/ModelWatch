@@ -46,6 +46,7 @@ def write_quarantine_batch(rejected: DataFrame, source: str = "batch") -> None:
     (
         to_quarantine(rejected)
         .filter(F.col(PARTITION_COLUMN) == source)
+        .repartition(1)  # quelques centaines de milliers de lignes : un seul fichier suffit
         .write.format("delta")
         .mode("overwrite")
         .option("replaceWhere", f"{PARTITION_COLUMN} = '{source}'")
