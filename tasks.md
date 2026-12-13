@@ -255,9 +255,9 @@ Quand tu commences ou finis une tâche :
 | T1.6 | Silver batch + streaming (typage, dédup, GE) | M | 09/12 | 09/12 | son bloc | ✅ |
 | T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ✅ |
 | T1.8 | Scoring + MAE/PSI en batch, écrits au format du contrat | H | 09/12 | 09/12 | échantillon | ✅ |
-| T1.9 | DAG Airflow avec tous les points d'entrée du §2.4 (`echo` si absents) | S | 08/12 | 09/12 | contrat | ⬜ |
-| T1.10 | Publication `gold.*` → `serving.*` + vues avec masquage < 10 | S | 08/12 | 09/12 | tables de test | ⬜ |
-| T1.11 | Catalogue v1 généré à partir du contrat (D-04) | S | 08/12 | 09/12 | contrat | ⬜ |
+| T1.9 | DAG Airflow avec tous les points d'entrée du §2.4 (`echo` si absents) | S | 08/12 | 09/12 | contrat | 🔄 |
+| T1.10 | Publication `gold.*` → `serving.*` + vues avec masquage < 10 | S | 08/12 | 09/12 | tables de test | 🔄 |
+| T1.11 | Catalogue v1 généré à partir du contrat (D-04) | S | 08/12 | 09/12 | contrat | ✅ |
 | **Phase 2 — Branchement sur le réel et compléments (09–11/12)** | | | | | | |
 | T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ⬜ |
 | T2.2 | Robustesse streaming : redémarrage, checkpoints, taux de rejet GE | M | 10/12 | 10/12 | son bloc | ⬜ |
@@ -266,19 +266,19 @@ Quand tu commences ou finis une tâche :
 | T2.5 | Monitoring horaire réel → `gold.monitoring_hourly`, `gold.model_versions` | H | 10/12 | 10/12 | son bloc | ⬜ |
 | T2.6 | Modèle 2 (classification) + gestion du déséquilibre (D-03) | H | 10/12 | 11/12 | son bloc | ✅ |
 | T2.7 | Cube Spark SQL + 3–4 requêtes d'exemple | H | 11/12 | 11/12 | son bloc | 🔄 |
-| T2.8 | Dashboard Superset (4 KPI → décisions) | S | 09/12 | 11/12 | tables de test → réel | ⬜ |
-| T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | ⬜ |
-| T2.10 | Sécurité : rôles Postgres/Superset/Grafana, `.env`, sel | S | 09/12 | 10/12 | son bloc | ⬜ |
-| T2.11 | DAG complet sur les vrais scripts, run vert | S | 10/12 | 11/12 | scripts disponibles | ⬜ |
+| T2.8 | Dashboard Superset (4 KPI → décisions) | S | 09/12 | 11/12 | tables de test → réel | 🔄 |
+| T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | 🔄 |
+| T2.10 | Sécurité : rôles Postgres/Superset/Grafana, `.env`, sel | S | 09/12 | 10/12 | son bloc | 🔄 |
+| T2.11 | DAG complet sur les vrais scripts, run vert | S | 10/12 | 11/12 | scripts disponibles | 🔄 |
 | **Phase 3 — Intégration (11/12)** | | | | | | |
 | T3.1 | Test bout en bout depuis un clone propre (R4) | M | 11/12 | 11/12 | tout | ⬜ |
-| T3.2 | Catalogue complet + lignage + `governance/rgpd.md` | S | 11/12 | 11/12 | son bloc | ⬜ |
+| T3.2 | Catalogue complet + lignage + `governance/rgpd.md` | S | 11/12 | 11/12 | son bloc | ✅ |
 | T3.3 | Seuil métier (D-06) + scénario de démo (semaine du 05/01/2025) | H | 11/12 | 12/12 | son bloc | 🔄 |
 | **Phase 4 — Livrables (11–13/12)** | | | | | | |
 | T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | 🔄 |
 | T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ⬜ |
 | T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | 🔄 |
-| T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ⬜ |
+| T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ✅ |
 | T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
 | T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ⬜ |
 | T4.7 | Fiche de contribution individuelle (à partir du Journal) | M | 13/12 | 13/12 | Journal | ⬜ |
@@ -385,20 +385,20 @@ Quand tu commences ou finis une tâche :
 - **Trace :** 2026-12-06 · Hajar · 🔄 · branche `hajar/T1.8-scoring-monitoring` · `ml/scoring/score_batch.py`, `ml/monitoring/compute_monitoring.py`, `ml/monitoring/psi.py`, modules partagés `ml/data.py` et `ml/registry.py`.
   2026-12-06 · Hajar · ✅ · branche `hajar/T1.8-scoring-monitoring`, commit `T1.8: scoring et monitoring batch` · **`score_batch.py`** : charge `duration_gbt-v1` depuis le registre + agrégats `feature_stats/` du run, prédiction bornée à [1, 180] min, `MERGE` sur (`trip_id`, `model_version`). **`compute_monitoring.py`** : heure × zone × version + zone 0, MAE/RMSE/couverture, **PSI** de la durée réelle contre la référence de la période d'entraînement par zone × tranche de 3 h (déciles, repli zone 0 sous 100 trajets, null sous 30 durées ; artefact `psi_reference/`, créé après coup pour v1 par `ml/monitoring/psi.py`, automatique pour les prochaines versions), `risk_score` null (T2.6), `alert` = MAE > seuil provisoire **mae_test × 1,3 = 5,98 min** (D-06 en T3.3), `MERGE` sur (`window_start`, `pu_zone_id`, `model_version`). Chaque script relit la table écrite : `check_schema(..., check_nulls=True)` + clé unique. **Échantillon** → `lakehouse/sample/gold_predictions` (842 674 lignes, MAE 4,12 min) et `lakehouse/sample/gold_monitoring_hourly` (20 384 lignes ; zone 0 : 168 h, MAE moyenne 3,94, PSI moyen 0,038, max 0,194 ; 3 h en alerte) ; les deux passent `check_schema` ; 2e lancement → mêmes comptes (idempotent) ; erreur → code de sortie 1. Source silver → `lakehouse/gold/...`. À savoir : la semaine de l'échantillon est dans la période d'entraînement de v1 (MAE optimiste, PSI faible : normal) ; **36 % des lignes zone × heure sont en alerte** (cases à 1–2 trajets) : minimum de trajets à prévoir avec D-06 ; worker par défaut (2 Go) juste pour le `MERGE` (un exécuteur perdu une fois, repris par Spark) ; **§2.4 : étape « Scoring batch » `ml/scoring/score_batch.py` proposée à M et S** (avant le monitoring), en attente de validation.
 
-#### T1.9 — DAG squelette — S — ⬜
+#### T1.9 — DAG squelette — S — 🔄
 - **Quoi :** `airflow/dags/modelwatch_dag.py` avec une tâche par point d'entrée batch du §2.4, dans l'ordre : téléchargement → Bronze → Silver + GE → réconciliation → entraînement → monitoring → cube → publication. Si un script n'existe pas encore, la tâche fait `echo`.
 - **Fini quand :** le DAG s'exécute de bout en bout dans l'UI.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · 🔄 · branche salma/T1.9-T3.2-plateforme, commit 559182a · `airflow/dags/modelwatch_dag.py` : DAG `modelwatch_batch`, une tâche par point d'entrée batch du §2.4 (téléchargement → Bronze → Silver + GE → contrôle GE bloquant → réconciliation → entraînement 1 et 2 → scoring → monitoring → cube → publication) ; chaque tâche fait `docker exec` dans spark-master via le SDK `docker` du provider (pas de binaire docker dans Airflow) ; script absent → `echo` (aujourd'hui : `spark/gold/reconcile.py`) ; code ≠ 0 → échec ; paramètres `run_download`, `run_training` (false par défaut), `source`, `publish_source` ; 2e DAG `modelwatch_publication`. Testé hors du poste : DAG chargé sans erreur (Airflow 2.11.2) et `dag.test` complet vert avec exécution Spark simulée. Reste : run dans l'UI sur la stack Docker.
 
-#### T1.10 — Publication vers PostgreSQL — S — ⬜
+#### T1.10 — Publication vers PostgreSQL — S — 🔄
 - **Quoi :** `scripts/publish_serving.py` copie les tables `gold.*` vers le schéma `serving` + vues avec masquage < 10 trajets. Développé sur les tables de test de T0.8.
 - **Fini quand :** les tables `serving.*` se remplissent depuis les tables de test, et la commande est idempotente.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · `scripts/publish_serving.py` : `gold.monitoring_hourly`, `gold.model_versions`, zones → `serving.*` (copies) ; `gold.predictions` → `serving.predictions_minute` et `serving.scoring_activity` (agrégats par minute, aucune ligne par trajet publiée) ; TRUNCATE + INSERT (idempotent, vues conservées) ; horodatages en TIMESTAMP_NTZ (heure locale NY) ; source `auto` = gold → dev → sample → mock ; 7 vues `v_*` (cellules < 10 trajets retirées, seuil MAE test × 1,3). Vues, masquage et droits testés sur PostgreSQL 16 ; lecture Delta + écriture JDBC pas encore lancées dans le conteneur Spark.
 
-#### T1.11 — Catalogue v1 — S — ⬜
+#### T1.11 — Catalogue v1 — S — ✅
 - **Quoi :** décider du format (D-04). Remplir le catalogue à partir du contrat : pour chaque table, couche, propriétaire, source, colonnes, données personnelles oui/non, règles qualité, rétention.
 - **Fini quand :** toutes les tables du §2 sont décrites.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · ✅ · commit 559182a · D-04 tranché : `governance/build_catalog.py` génère `catalog.yml` + `catalog.html` (lignage Mermaid) à partir de `contracts.py` (+ `bronze.py`, `quarantine.py`) et de `governance/catalog_meta.yml` (propriétaire, source, qualité, rétention, données personnelles, accès, amont) ; 20 objets dont les 6 tables du contrat ; refuse une table du contrat sans fiche ; `--check`.
 
 ### Phase 2 — Branchement sur le réel et compléments
 
@@ -440,25 +440,25 @@ Quand tu commences ou finis une tâche :
 - **Trace :** 2026-12-09 · Hajar · 🔄 · branche `hajar/T2.7-cube`, commit `T2.7: cube Spark SQL et requêtes d'exemple` · `spark/gold/build_cube.py` : fait heure × zone × version (sommes additives de `gold.predictions` + PSI, alerte, risque de `gold.monitoring_hourly` + `dim.zones`, repli sur `taxi_zone_lookup.csv` tant que `dim.zones` n'existe pas) ; cube par `GROUPING SETS` Spark SQL, 10 niveaux (version, mois, semaine, jour, heure, type de jour × heure, arrondissement, arrondissement × semaine, zone, zone × semaine) ; mesures n_trips, MAE, RMSE, **biais**, durées moyennes, PSI pondéré, heures en alerte, risque moyen ; table Delta hors contrat `cube_quality` (réécrite à chaque lancement : idempotent ; `lakehouse/gold/`, `sample/` ou `dev/` selon la source) + vue `cube_quality`. 4 requêtes d'exemple (filtre ≥ 10 trajets, RGPD) : résultats sur l'historique déc. 2024 – fév. 2025 dans **`ml/cube_examples.md`** (dans `ml/` plutôt que `docs/`, hors de mon bloc). Constats : biais −2,1 → +2,7 min la semaine du 06/01/2025 ; Queens −1,65 → +4,64 min ; MAE la plus forte 14 h–17 h en semaine ; aéroports JFK (MAE 8,6) et LaGuardia (7,6) parmi les zones à fort volume les moins fiables. Échantillon : 610 lignes OK. **Reste** : relancer sur les tables Gold réelles (R3).
   2026-12-10 · Hajar · 🔄 · branche `hajar/T2.7-cube-d06`, commit `T2.7: cube relancé avec la règle d'alerte D-06` · cube reconstruit sur l'historique et l'échantillon après D-06 et `degradation_lr-v2` ; `ml/cube_examples.md` régénéré : seules les heures en alerte et le risque moyen changent (MAE, biais, PSI identiques) ; ex. heures en alerte, semaine du 09/12 : 8 842 → 3 688, semaine du 06/01 : 7 948 → 6 119 (les cases à 1–2 trajets ne comptent plus). **Reste** : relancer sur les tables Gold réelles (R3).
 
-#### T2.8 — Superset — S — ⬜
+#### T2.8 — Superset — S — 🔄
 - **Quoi :** dashboard métier sur `serving` : les 4 KPI → décisions (§0), filtres zone/période/version. Construit sur les tables de test, puis rebranché au réel après R3 (aucun changement nécessaire si le contrat est respecté). Export JSON dans `dashboards/superset/`.
 - **Fini quand :** le dashboard s'importe sur une installation propre.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · procédure dans `dashboards/superset/README.md` (connexion `mw_lecture`, 4 datasets, 7 graphiques : 4 KPI → décisions + carte de chaleur + zones à examiner + versions, filtres version/zone/arrondissement/période, rôle Gamma). Reste : construire le dashboard dans l'UI et exporter le ZIP.
 
-#### T2.9 — Grafana — S — ⬜
+#### T2.9 — Grafana — S — 🔄
 - **Quoi :** monitoring temps réel : lag et débit Kafka (via le compose socle), trajets scorés par minute, MAE glissante, PSI, alerte au-dessus du seuil. Provisioning dans `dashboards/grafana/`.
 - **Fini quand :** les panneaux bougent pendant le rejeu et l'alerte se déclenche sur la semaine du 05/01/2025.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · `dashboards/grafana/` : source PostgreSQL en `mw_lecture` (mot de passe depuis `.env`), dashboard « ModelWatch — monitoring temps réel » provisionné (11 panneaux : état d'alerte, heures en alerte, MAE horaire vs seuil, PSI, MAE glissante 60 min + biais glissant 24 h, débit, activité du scoring, risque modèle 2, chronologie des alertes, zones en alerte), rafraîchi toutes les 10 s ; volumes ajoutés dans `compose.ops.yml`. Requêtes testées sur PostgreSQL 16. Limite : lag Kafka non affiché (pas d'exporteur Prometheus). Reste : vérifier pendant le rejeu.
 
-#### T2.10 — Sécurité — S — ⬜
+#### T2.10 — Sécurité — S — 🔄
 - **Quoi :** rôles PostgreSQL `ingestion` / `analyste` / `lecture`, rôles équivalents dans Superset et Grafana, `.env.example` à jour.
 - **Fini quand :** le rôle `lecture` ne voit que les vues masquées de `serving` (vérifié et noté).
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · rôles `mw_ingestion` / `mw_analyste` / `mw_lecture` créés par `publish_serving.py` (mots de passe `.env`) ; PUBLIC sans droits sur `modelwatch`, `public`, ni connexion à airflow/mlflow/superset ; vérification à chaque publication : `mw_lecture` lit les vues, aucune cellule < 10, refus sur `serving.monitoring_hourly` (testé sur PostgreSQL 16). Superset Gamma / Grafana Viewer documentés. Reste : vérification sur ops-postgres.
 
-#### T2.11 — DAG complet — S — ⬜
+#### T2.11 — DAG complet — S — 🔄
 - **Quoi :** remplacer les `echo` par les vrais scripts au fur et à mesure qu'ils arrivent dans `main`. Checkpoint GE bloquant.
 - **Fini quand :** un run complet est vert, avec capture d'écran dans `docs/`.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · même DAG que T1.9 : les vrais scripts de main sont appelés automatiquement, contrôle GE bloquant. Reste : run vert + capture dans `docs/`.
 
 ### Phase 3 — Intégration
 
@@ -467,10 +467,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** la procédure du README marche sans étape manuelle non documentée.
 - **Trace :**
 
-#### T3.2 — Catalogue + RGPD — S — ⬜
+#### T3.2 — Catalogue + RGPD — S — ✅
 - **Quoi :** catalogue complet + lignage Bronze → Silver → Gold → serving ; `governance/rgpd.md` : finalité, minimisation, pseudonymisation, rétention Bronze 90 jours, droits, risque de ré-identification (cas NYC 2014).
 - **Fini quand :** chaque table a sa fiche dans le catalogue.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · ✅ · commit 559182a · catalogue complet avec lignage sources → Bronze → Silver → Gold → serving → dashboards (`governance/catalog.html`) ; `governance/rgpd.md` : finalité, minimisation, pseudonymisation, cas NYC 2014, k = 10, rôles, conservation (Bronze 90 jours), droits.
 
 #### T3.3 — Seuil + scénario de démo — H — 🔄
 - **Quoi :** fixer le seuil (D-06) ; écrire `docs/soutenance/demo.md` (5–7 min) : état normal → rejeu du 05/01/2025 → hausse du PSI et de la MAE → alerte Grafana → décision lue dans Superset → réentraînement.
@@ -493,9 +493,9 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** sections remises à M avant R5.
 - **Trace :** 2026-12-10 · Hajar · 🔄 · brouillon des sections 4 (cube Spark SQL) et 5 (exploration, features, modèles 1 et 2, monitoring, dérive du 05/01/2025, MLflow, limites) rédigé, avec une figure de la dérive hebdomadaire (MAE, biais, PSI) ; remis à M hors Git. **Reste** : chiffres sur les tables réelles (R2/R3), seuil D-06 et choix PSI / colonne `bias`.
 
-#### T4.4 — Rapport : sections 6–7 — S — ⬜
+#### T4.4 — Rapport : sections 6–7 — S — ✅
 - **Fini quand :** sections remises à M avant R5.
-- **Trace :**
+- **Trace :** 2026-12-13 · Salma · ✅ · commit 559182a · `docs/rapport/sections_6_7.md` (orchestration et restitution ; gouvernance, sécurité, RGPD), 3 captures à insérer (DAG, Superset, Grafana).
 
 #### T4.5 — Slides — H — ⬜
 - **Quoi :** chacune prépare les diapos de son bloc avant R5 ; H assemble (10–15 diapos au total).
@@ -543,7 +543,7 @@ Quand tu commences ou finis une tâche :
 | D-01 | Versions de la stack | Branches éprouvées Spark 3.5 / Airflow 2 / MLflow 2 plutôt que Spark 4 / Airflow 3 / MLflow 3 (moins de risque d'API à 7 jours de la livraison) ; GX 1.x (0.18 n'est plus développé). Versions exactes : tableau « Versions figées » ci-dessous et `requirements.txt`. **Aucune image `latest`** | Manal, 06/12 | ✅ |
 | D-02 | Charge en local | Rejeu de **15 %** des trajets 2025 (`REPLAY_SAMPLE_RATE=0.15`, sélection déterministe) à **×600** (`REPLAY_SPEEDUP=600` : 1 h de données en 6 s, janv.–fév. en ~2 h 20), date de départ réglable (`REPLAY_START`). Chaîne temps réel dans un profil Docker `streaming`, lancée seulement quand on en a besoin ; services ops idem | Manal, 13/12 | ✅ |
 | D-03 | Modèle 2 : peu de positifs en 2024 | Fenêtre 1 h **par zone** (+ zone 0). **Tranché :** entraînement sur une partie de 2025 avec test postérieur (train 04/12/2024–02/02/2025, validation → 15/02, test → 28/02, sur un historique de monitoring de développement construit depuis les Parquet bruts) **et** pondération équilibrée des classes ; cible définie seulement si l'heure suivante a ≥ 10 durées connues (sinon bruit). Constat : avec le seuil provisoire (5,98 min), les positifs ne sont pas rares (12–14 % des fenêtres) | Hajar, 07/12 | ✅ |
-| D-04 | Outil de catalogue | Proposition : catalogue YAML versionné (`governance/catalog.yml`) généré à partir du contrat + page HTML ; OpenMetadata/DataHub trop lourds en local | | ⬜ à trancher |
+| D-04 | Outil de catalogue | Catalogue YAML versionné généré à partir du contrat (`governance/build_catalog.py` → `governance/catalog.yml` + `catalog.html` avec lignage) ; OpenMetadata/DataHub trop lourds en local | Salma, 13/12 | ✅ |
 | D-05 | Features et règles de nettoyage | **Features du modèle 1, toutes connues au départ** ; agrégats calculés sur la période d'entraînement seulement : `hour`, `dow`, `is_weekend`, `is_holiday`, `passenger_count_f` (1–6, sinon −1 = inconnu), `vendor_id`, médiane de durée par paire de zones, par paire × tranche de 3 h et par zone de départ/arrivée (repli zone puis global sous 30 trajets), distance médiane par paire, log du nombre de trajets de la paire. **Exclues** : `trip_distance` (connue à l'arrivée : fuite ; remplacée par la distance médiane de la paire), montants, `payment_type`, `dropoff_ts`. Filtre d'entraînement dans `ml/` : distance = 0 exclue (1,2 %) ; le scoring note tous les trajets de Silver. **Règles de nettoyage pour Silver/GE** : `montant_negatif` **confirmée** (86,5 % des montants négatifs ont un jumeau exact à +x $ ; les 12 % sans jumeau, 0,2 % des trajets, sont des remboursements isolés : perte acceptée) ; règles existantes confirmées ; **2 nouvelles proposées à M** : `vitesse_aberrante` (> 80 mph, 929 lignes, 0,01 %) et `trajet_immobile` (durée > 60 min et < 1 mph, 3 852 lignes, 0,04 %) ; pas de règle sur `passenger_count`, les zones 264/265 ou la distance nulle (traités côté modèle). Baseline paire de zones sur déc. 2024 : MAE 5,66 min. Détails et chiffres : `ml/training/exploration_2024.md` | Hajar, 06/12 · règles acceptées par Manal le 13/12 (ajoutées en T1.5) | ✅ |
 | D-06 | Seuil métier de MAE | **Validé par M et S le 10/12** (définition de `alert` au §2.3, schéma inchangé) : `alert` = (≥ 30 durées connues dans l'heure **et** MAE > MAE de test × 1,3, soit 5,98 min pour `duration_gbt-v1`) **ou** (≥ 200 durées connues sur 24 h glissantes **et** \|biais moyen 24 h\| > 2 min), biais = prédit − réel. **Pourquoi**, mesuré sur les trajets réels 04/12/2024–28/02/2025 : la règle actuelle (MAE > seuil sans minimum) met ~40 % des cases en alerte en permanence (cases à 1–2 trajets) ; avec un minimum, la MAE **baisse** après le péage et ne détecte rien ; le PSI par case est gonflé par la petite taille des échantillons (médiane 0,16 sans dérive) ; le biais glissant 24 h est le signal net. Zone 0 (toutes zones), part des heures en alerte : avant les fêtes 28 % (le modèle sous-estime de 2,3–2,8 min les 11–13/12, pic de décembre), fêtes 31 %, **après le péage 96 %** (surestimation de 2,4–3 min sans interruption), suite 72 %. Le PSI reste une colonne d'information. Implémentée dans `compute_monitoring.py` (`alert` reste `false` si `mae` est null, T0.2) ; modèle 2 réentraîné sur la nouvelle définition (T3.3) | Hajar, 10/12 | ✅ |
 | D-07 | Jobs streaming | Les jobs continus (rejeu, Bronze/Silver streaming, scoring) tournent comme services Docker dans `docker/compose.core.yml` (profil `streaming`) ; Airflow orchestre seulement les étapes batch | Manal, 13/12 | ✅ |
@@ -582,8 +582,8 @@ Quand tu commences ou finis une tâche :
 | 3. Ingestion, médaillon, qualité (GE), réconciliation | M | 3 | ⬜ |
 | 4. Analytics : cube Spark SQL | H | 2 | ⬜ |
 | 5. ML : features, modèles, résultats, MLflow | H | 3–4 | ⬜ |
-| 6. Orchestration et restitution (Airflow, Superset, Grafana) | S | 2 | ⬜ |
-| 7. Gouvernance, sécurité et RGPD | S | 2 | ⬜ |
+| 6. Orchestration et restitution (Airflow, Superset, Grafana) | S | 2 | ✅ `docs/rapport/sections_6_7.md` |
+| 7. Gouvernance, sécurité et RGPD | S | 2 | ✅ `docs/rapport/sections_6_7.md` |
 | 8. Limites et perspectives | M | 1 | ⬜ |
 
 ---
@@ -660,3 +660,8 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Manal · T1.6 · ✅ · manal/T1.6-silver · `silver.trips` batch (10 822 569 lignes 2024, GE bloquant avant écriture) + stream (MERGE sur trip_id, service `silver-stream`) ; arrêt/redémarrage sans perte ni doublon ; quarantaine alimentée
 - 2026-12-13 · Manal · R2 · ✅ · manal/T1.6-silver · **R2 atteinte : `silver.trips` réelle** (`lakehouse/silver/trips`, batch 2024 + stream 2025) ; blocage §10 de H résolu ; **H : passer en `--source silver` ; ajouter `.option("skipChangeCommits", "true")` à la lecture en flux de `score_stream.py` (sinon arrêt « data update » à chaque relance du batch Silver) ; service `score-stream` prêt dans le profil `scoring`**
 - 2026-12-13 · Manal · T4.1 · 🔄 · manal/T4.1-architecture · schéma d'architecture dans `docs/architecture/` (source + PNG + SVG), fait avant T2.1 pour le rendu demandé par la prof ; **S : confirmer la base de `serving` et D-04, puis envoyer à la prof le compose (core + ops) et le schéma** (répartition décidée par Manal le 13/12)
+- 2026-12-13 · Salma · T1.9/T2.11 · 🔄 · 559182a · DAG `modelwatch_batch` + `modelwatch_publication` (echo si script absent, GE bloquant) ; reste le run vert dans l'UI
+- 2026-12-13 · Salma · T1.10/T2.10 · 🔄 · 559182a · publication `serving`, 7 vues masquées < 10, rôles `mw_*` vérifiés à chaque publication ; reste le lancement dans le conteneur Spark
+- 2026-12-13 · Salma · T1.11/T3.2 · ✅ · 559182a · catalogue généré depuis le contrat + `rgpd.md` ; **D-04 tranché** ; réponse à Manal (T4.1) : `serving` = base `modelwatch` d'ops-postgres, catalogue = YAML + HTML
+- 2026-12-13 · Salma · T2.9 · 🔄 · 559182a · Grafana provisionné (source `mw_lecture` + dashboard temps réel) ; T2.8 : procédure Superset prête
+- 2026-12-13 · Salma · T4.4 · ✅ · 559182a · sections 6–7 dans `docs/rapport/sections_6_7.md` (**M : pour l'assemblage**)
