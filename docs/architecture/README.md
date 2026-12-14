@@ -16,16 +16,18 @@ Architecture **Lambda** organisée en **médaillon** (Bronze → Silver → Gold
 4. **Silver** : le **même code de nettoyage** (`spark/common`) pour les deux chemins : typage, 10 règles de qualité, identifiant de trajet salé, déduplication. Les lignes rejetées vont en quarantaine avec la règle en cause. Une suite **Great Expectations** contrôle l'entrée de Silver ; en batch, elle est bloquante.
 5. **Gold** : réconciliation des deux chemins par un `MERGE` Delta sur `trip_id`, frontière au 01/01/2025, idempotent ; référentiel des zones.
 6. **Modèles et monitoring** : modèle 1 (durée du trajet) et modèle 2 (risque de dégradation), suivis dans le registre **MLflow** ; scoring batch et en continu ; monitoring horaire (MAE, biais, PSI, alerte) ; cube Spark SQL.
-7. **Restitution** : publication de Gold vers le schéma PostgreSQL `serving` (vues qui masquent les cellules de moins de 10 trajets), lu par **Superset** (KPI métier) et **Grafana** (temps réel, alertes).
+7. **Restitution** : publication de Gold vers le schéma `serving` de la base `modelwatch` (PostgreSQL `ops-postgres`), avec des vues qui masquent les cellules de moins de 10 trajets, lu par **Superset** (KPI métier) et **Grafana** (temps réel, alertes).
 
 **Airflow** orchestre les étapes batch ; les jobs continus (rejeu, Bronze et Silver en flux, scoring en flux) tournent comme services Docker.
+
+**Gouvernance** (`governance/`) : catalogue `catalog.yml` + `catalog.html`, généré depuis le contrat des tables (colonnes, propriétaire, qualité, rétention, données personnelles, lignage) ; politique RGPD dans `rgpd.md`.
 
 ## Déploiement
 
 | Fichier | Contenu |
 |---|---|
 | `docker/compose.core.yml` | PostgreSQL, Kafka (KRaft), Kafka Connect + Debezium, Spark master/worker ; profil `streaming` : rejeu, `bronze-stream`, `silver-stream` ; profil `scoring` : `score-stream` |
-| `docker/compose.ops.yml` | Airflow, MLflow, Superset, Grafana, PostgreSQL de métadonnées |
+| `docker/compose.ops.yml` | Airflow, MLflow, Superset, Grafana, `ops-postgres` (bases `airflow`, `mlflow`, `superset` et `modelwatch`, qui porte le schéma `serving`) |
 
 Les deux fichiers partagent le réseau Docker `modelwatch` ; le dossier `lakehouse/` (tables Delta) est monté dans les conteneurs Spark et Airflow. Versions : voir `tasks.md`, décision D-01.
 
