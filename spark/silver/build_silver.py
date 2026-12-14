@@ -10,8 +10,9 @@ Les deux modes appellent `to_silver` (spark/common/cleaning.py) : mêmes règles
                 **avant** écriture (bloquante : rien n'est écrit si une ligne échoue) ->
                 silver.trips (replaceWhere sur les dates 2024) + quarantaine (partition batch).
 --mode stream : Bronze `_source = stream` lu comme un flux Delta -> micro-lots (foreachBatch) :
-                MERGE « insérer si le trip_id est absent » dans silver.trips (aucun doublon,
-                même si un micro-lot est refait) + quarantaine (ajout idempotent, txnVersion).
+                MERGE « insérer si le trip_id est absent » dans silver.trips + quarantaine en
+                MERGE « insérer si absente » : aucun doublon, même si un micro-lot est refait
+                ou si tous les événements sont rejoués (nouveau checkpoint).
                 GE n'est pas lancé à chaque micro-lot : `quality/run_checks.py --layer silver
                 --source stream` contrôle la partie stream à la demande (Airflow).
 
@@ -31,13 +32,7 @@ from quality.great_expectations.suite import data_docs_index, prepare, run_suite
 from spark.common.bronze import bronze_path, checkpoint_path
 from spark.common.cleaning import BATCH_PERIOD, STREAM_PERIOD, deduplicate, to_silver
 from spark.common.contracts import check_schema, get_contract, table_path
-from spark.common.quarantine import (
-    PARTITION_COLUMN as QUARANTINE_PARTITION,
-    quarantine_path,
-    reject_rates,
-    to_quarantine,
-    write_quarantine_batch,
-)
+from spark.common.quarantine import merge_quarantine_stream, reject_rates, write_quarantine_batch
 from spark.common.salt import get_salt
 from spark.common.session import get_spark
 
@@ -164,13 +159,7 @@ def run_stream(spark: SparkSession, salt: str, args: argparse.Namespace) -> None
             if n_silver + n_rejected == 0:
                 return
             merge_new_trips(spark, silver, path)
-            (
-                to_quarantine(rejected).coalesce(1).write.format("delta").mode("append")
-                # Micro-lot refait après une panne : Delta ignore la 2e écriture du même lot.
-                .option("txnAppId", "silver_stream_quarantine").option("txnVersion", batch_id)
-                .partitionBy(QUARANTINE_PARTITION)
-                .save(quarantine_path())
-            )
+            merge_quarantine_stream(rejected)  # sans doublon, même en cas de rejeu complet
             log(f"lot {batch_id} · {n_silver} trajets → Silver (MERGE) · {n_rejected} en quarantaine · "
                 f"{time.time() - t0:.1f} s")
         finally:
@@ -187,7 +176,7 @@ def run_stream(spark: SparkSession, salt: str, args: argparse.Namespace) -> None
     log(f"stream : {bronze_path()} (_source = stream) → {path} · checkpoint {checkpoint}")
     query = writer.start()
     # Arrêt (docker stop) : la JVM coupe la requête ; le micro-lot en cours est refait au
-    # redémarrage (checkpoint), sans doublon (MERGE + txnVersion).
+    # redémarrage (checkpoint), sans doublon (MERGE dans Silver et dans la quarantaine).
     query.awaitTermination()
     if query.exception():
         raise RuntimeError(f"requête streaming en échec : {query.exception()}")

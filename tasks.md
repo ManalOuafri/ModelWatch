@@ -259,7 +259,7 @@ Quand tu commences ou finis une tâche :
 | T1.10 | Publication `gold.*` → `serving.*` + vues avec masquage < 10 | S | 08/12 | 09/12 | tables de test | ⬜ |
 | T1.11 | Catalogue v1 généré à partir du contrat (D-04) | S | 08/12 | 09/12 | contrat | ⬜ |
 | **Phase 2 — Branchement sur le réel et compléments (09–11/12)** | | | | | | |
-| T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ⬜ |
+| T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ✅ |
 | T2.2 | Robustesse streaming : redémarrage, checkpoints, taux de rejet GE | M | 10/12 | 10/12 | son bloc | ⬜ |
 | T2.3 | Modèle 1 réentraîné sur Silver réel → registre MLflow | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | 🔄 |
 | T2.4 | Scoring streaming → `gold.predictions` | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | 🔄 |
@@ -402,10 +402,10 @@ Quand tu commences ou finis une tâche :
 
 ### Phase 2 — Branchement sur le réel et compléments
 
-#### T2.1 — Réconciliation Gold — M — ⬜
+#### T2.1 — Réconciliation Gold — M — ✅
 - **Quoi :** `spark/gold/reconcile.py` : `MERGE` Delta sur `trip_id` de `silver.trips` vers `gold.trips`, frontière au 01/01/2025.
 - **Fini quand :** test d'idempotence passé (on rejoue un lot, les comptages ne bougent pas), résultat noté dans la Trace pour le rapport.
-- **Trace :**
+- **Trace :** branche `manal/T2.1-reconcile`. Commande : `spark-submit spark/gold/reconcile.py`. Gold = lignes `batch` avant le 01/01/2025 + lignes `stream` à partir du 01/01/2025 ; `MERGE` sur (`pickup_date`, `trip_id`), seules les lignes nouvelles ou modifiées entrent dans le `MERGE` ; suppressions dans une étape séparée. Construit aussi `dim.zones` (265 zones, depuis le CSV TLC). 1er passage : 10 930 287 lignes insérées (batch 10 822 569 + stream 107 718), 0 hors frontière. **Idempotence :** (1) relance sans changement → insérées 0 · mises à jour 0 · supprimées 0 · fichiers +0 −0 · version Delta 3 → 3 ; (2) rejeu complet du flux Silver (checkpoint supprimé, 111 981 événements relus en 3 micro-lots) → `silver.trips` stream reste 107 718, quarantaine stream 4 263, puis réconciliation → 0 · 0 · 0, version 3 → 3, 10 930 287 `trip_id` distincts. Correctif T1.6 : la quarantaine streaming passe par un `MERGE` sur son contenu (avant : `txnVersion`, qui laissait passer des doublons avec un nouveau checkpoint).
 
 #### T2.2 — Robustesse streaming — M — ⬜
 - **Quoi :** tester arrêt et redémarrage des jobs continus, vérifier les checkpoints, mesurer le taux de rejet GE sur 2025 (il devrait refléter les changements de 2025).
@@ -516,7 +516,7 @@ Quand tu commences ou finis une tâche :
 | Exigence CDC | Tâches | Couvert ? |
 |---|---|---|
 | Ingestion en flux (Kafka Connect / Debezium) | T1.3, T1.4 | ✅ |
-| Lakehouse Delta Lake, médaillon Bronze/Silver/Gold | T1.4, T1.6, T2.1 | 🔄 Bronze, Silver faits ; Gold en T2.1 |
+| Lakehouse Delta Lake, médaillon Bronze/Silver/Gold | T1.4, T1.6, T2.1 | ✅ |
 | Great Expectations à l'entrée de Silver | T1.5 | ✅ |
 | Cube analytique Spark SQL | T2.7 | ⬜ |
 | ≥ 1 modèle Spark MLlib + feature engineering | T0.6, T1.7, T2.3, T2.6 | ⬜ |
@@ -524,7 +524,7 @@ Quand tu commences ou finis une tâche :
 | Dashboard métier Superset | T2.8 | ⬜ |
 | Monitoring temps réel Grafana | T2.9 | ⬜ |
 | Catalogue, sécurité, RGPD | T1.11, T2.10, T3.2 | ⬜ |
-| Lambda : deux chemins + réconciliation dans Gold | T1.4, T1.6, T2.1 | ⬜ |
+| Lambda : deux chemins + réconciliation dans Gold | T1.4, T1.6, T2.1 | ✅ |
 | Docker Compose local | T0.5, T0.7, T3.1 | ⬜ |
 | Repo Git : README, docker-compose, données ou script | T0.3, T4.6 | ⬜ |
 | Rapport 15–20 p. | T4.2, T4.3, T4.4 | ⬜ |
@@ -660,3 +660,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Manal · T1.6 · ✅ · manal/T1.6-silver · `silver.trips` batch (10 822 569 lignes 2024, GE bloquant avant écriture) + stream (MERGE sur trip_id, service `silver-stream`) ; arrêt/redémarrage sans perte ni doublon ; quarantaine alimentée
 - 2026-12-13 · Manal · R2 · ✅ · manal/T1.6-silver · **R2 atteinte : `silver.trips` réelle** (`lakehouse/silver/trips`, batch 2024 + stream 2025) ; blocage §10 de H résolu ; **H : passer en `--source silver` ; ajouter `.option("skipChangeCommits", "true")` à la lecture en flux de `score_stream.py` (sinon arrêt « data update » à chaque relance du batch Silver) ; service `score-stream` prêt dans le profil `scoring`**
 - 2026-12-13 · Manal · T4.1 · 🔄 · manal/T4.1-architecture · schéma d'architecture dans `docs/architecture/` (source + PNG + SVG), fait avant T2.1 pour le rendu demandé par la prof ; **S : confirmer la base de `serving` et D-04, puis envoyer à la prof le compose (core + ops) et le schéma** (répartition décidée par Manal le 13/12)
+- 2026-12-14 · Manal · T1.6 · ✅ · manal/T2.1-reconcile · correctif : quarantaine streaming écrite par `MERGE` sur son contenu (plus de doublons si le checkpoint est recréé) ; rejeu complet testé
+- 2026-12-14 · Manal · T2.1 · ✅ · manal/T2.1-reconcile · `gold.trips` réelle (10 930 287 lignes, frontière 01/01/2025) + `dim.zones` (265 zones) ; idempotence : relance et rejeu complet → 0 · 0 · 0, version Delta inchangée ; **H : `dim.zones` disponible pour le cube ; S : remplacer l'`echo` du DAG par `spark/gold/reconcile.py`**
