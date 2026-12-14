@@ -4,11 +4,12 @@ Table `lakehouse/silver/quarantine` (Delta), interne au bloc M comme Bronze (hor
 Une ligne = une ligne Bronze rejetée, aux noms du contrat (après `standardize`), avec
 `total_amount`, `duration_min`, `_reject_reason` (première règle non respectée, ordre de
 `validation_rules`) et `_quarantine_ts`. Partitionnée par `_source`, comme Bronze :
-le batch remplace sa partition, le streaming ajoute dans la sienne (T1.6).
+le batch remplace sa partition, le streaming ajoute dans la sienne sans doublon (T1.6, T2.1).
 """
 
 from __future__ import annotations
 
+from delta.tables import DeltaTable
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.types import DoubleType, StringType, StructField, StructType, TimestampType
@@ -53,6 +54,37 @@ def write_quarantine_batch(rejected: DataFrame, source: str = "batch") -> None:
         .partitionBy(PARTITION_COLUMN)
         .save(quarantine_path())
     )
+
+
+def merge_quarantine_stream(rejected: DataFrame) -> int:
+    """Streaming : ajoute à la partition `stream` les lignes rejetées qui n'y sont pas déjà.
+
+    Comparaison sur toutes les colonnes sauf `_quarantine_ts` : un micro-lot refait, ou un
+    rejeu complet des événements (nouveau checkpoint), n'ajoute aucun doublon. Retourne le
+    nombre de lignes du lot (avant comparaison).
+    """
+    spark = rejected.sparkSession
+    rows = to_quarantine(rejected).filter(F.col(PARTITION_COLUMN) == "stream")
+    columns = [f.name for f in QUARANTINE.fields if f.name != "_quarantine_ts"]
+    rows = rows.dropDuplicates(columns).persist()
+    try:
+        n = rows.count()
+        if n == 0:
+            return 0
+        path = quarantine_path()
+        if not DeltaTable.isDeltaTable(spark, path):
+            rows.coalesce(1).write.format("delta").partitionBy(PARTITION_COLUMN).save(path)
+            return n
+        same = " AND ".join(f"t.{c} <=> s.{c}" for c in columns)
+        (
+            DeltaTable.forPath(spark, path).alias("t")
+            .merge(rows.coalesce(1).alias("s"), f"t.{PARTITION_COLUMN} = 'stream' AND {same}")
+            .whenNotMatchedInsertAll()
+            .execute()
+        )
+        return n
+    finally:
+        rows.unpersist()
 
 
 def reject_rates(rejected: DataFrame, total: int) -> list[tuple[str, int, float]]:
