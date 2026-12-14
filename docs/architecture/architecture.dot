@@ -73,7 +73,7 @@ digraph modelwatch {
   subgraph cluster_7 {
     label=<<B>7. Restitution</B>>; style="rounded,filled"; fillcolor="#f2f7f2"; color="#8fb59a";
     publish  [label="publish_serving.py", fillcolor="#eeeeee", color="#7a7a7a"];
-    serving  [label=<PostgreSQL<BR/><B>schéma serving</B><BR/>copies Gold + vues<BR/>masquées (&lt; 10 trajets)>,
+    serving  [label=<PostgreSQL 16 (ops-postgres)<BR/>base modelwatch ·<B> schéma serving</B><BR/>copies Gold + vues<BR/>masquées (&lt; 10 trajets)>,
               shape=cylinder, fillcolor="#eeeeee", color="#7a7a7a"];
     superset [label="Superset 4.1\n4 KPI → décisions", fillcolor="#eeeeee", color="#7a7a7a"];
     grafana  [label="Grafana 12.4\ntemps réel + alertes", fillcolor="#eeeeee", color="#7a7a7a"];
@@ -82,7 +82,7 @@ digraph modelwatch {
 
   // ======================= Pilotage et gouvernance =======================
   airflow [label="Airflow 2.11\nDAG des étapes batch :\ntéléchargement → Bronze → Silver + GE\n→ réconciliation → entraînement\n→ monitoring → cube → publication", fillcolor="#eeeeee", color="#7a7a7a"];
-  catalog [label=<Catalogue, lignage, RGPD<BR/>governance/>, shape=note, fillcolor="#eeeeee", color="#7a7a7a"];
+  catalog [label=<Catalogue, lignage, RGPD<BR/>governance/ : catalog.yml + catalog.html<BR/>(généré depuis le contrat) · rgpd.md>, shape=note, fillcolor="#eeeeee", color="#7a7a7a"];
 
   legend [shape=plaintext, style="", label=<
     <TABLE BORDER="1" COLOR="#aaaaaa" CELLBORDER="0" CELLSPACING="2" CELLPADDING="3">
