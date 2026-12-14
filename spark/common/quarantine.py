@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from delta.tables import DeltaTable
 from pyspark.sql import DataFrame
+from pyspark.sql import Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import DoubleType, StringType, StructField, StructType, TimestampType
 
@@ -29,6 +30,11 @@ QUARANTINE = StructType(
     ]
 )
 PARTITION_COLUMN = "_source"
+
+#: Colonnes qui identifient une ligne de quarantaine en streaming : tout sauf les horodatages
+#: techniques. `_ingestion_ts` change si Debezium renvoie un événement dans un autre micro-lot
+#: (livraison « au moins une fois », T2.2) : il ne doit pas en faire une nouvelle ligne.
+STREAM_KEY = [f.name for f in QUARANTINE.fields if f.name not in ("_ingestion_ts", "_quarantine_ts")]
 
 
 def quarantine_path() -> str:
@@ -56,17 +62,28 @@ def write_quarantine_batch(rejected: DataFrame, source: str = "batch") -> None:
     )
 
 
+def distinct_stream_rejects(quarantine_rows: DataFrame) -> DataFrame:
+    """Lignes `stream` d'un micro-lot, une seule par `STREAM_KEY` (la plus ancienne `_ingestion_ts`)."""
+    first = F.min("_ingestion_ts").over(Window.partitionBy(*STREAM_KEY))
+    return (
+        quarantine_rows.filter(F.col(PARTITION_COLUMN) == "stream")
+        .withColumn("_first_ts", first)
+        .filter(F.col("_ingestion_ts").eqNullSafe(F.col("_first_ts")))
+        .drop("_first_ts")
+        .dropDuplicates(STREAM_KEY)
+    )
+
+
 def merge_quarantine_stream(rejected: DataFrame) -> int:
     """Streaming : ajoute à la partition `stream` les lignes rejetées qui n'y sont pas déjà.
 
-    Comparaison sur toutes les colonnes sauf `_quarantine_ts` : un micro-lot refait, ou un
-    rejeu complet des événements (nouveau checkpoint), n'ajoute aucun doublon. Retourne le
-    nombre de lignes du lot (avant comparaison).
+    Comparaison sur `STREAM_KEY` : un micro-lot refait, un rejeu complet des événements
+    (nouveau checkpoint) ou un événement renvoyé par Debezium n'ajoute aucun doublon ;
+    la première copie arrivée est gardée. Retourne le nombre de lignes du lot après
+    dédoublonnage dans le lot (avant comparaison avec la table).
     """
     spark = rejected.sparkSession
-    rows = to_quarantine(rejected).filter(F.col(PARTITION_COLUMN) == "stream")
-    columns = [f.name for f in QUARANTINE.fields if f.name != "_quarantine_ts"]
-    rows = rows.dropDuplicates(columns).persist()
+    rows = distinct_stream_rejects(to_quarantine(rejected)).persist()
     try:
         n = rows.count()
         if n == 0:
@@ -75,7 +92,7 @@ def merge_quarantine_stream(rejected: DataFrame) -> int:
         if not DeltaTable.isDeltaTable(spark, path):
             rows.coalesce(1).write.format("delta").partitionBy(PARTITION_COLUMN).save(path)
             return n
-        same = " AND ".join(f"t.{c} <=> s.{c}" for c in columns)
+        same = " AND ".join(f"t.{c} <=> s.{c}" for c in STREAM_KEY)
         (
             DeltaTable.forPath(spark, path).alias("t")
             .merge(rows.coalesce(1).alias("s"), f"t.{PARTITION_COLUMN} = 'stream' AND {same}")

@@ -167,6 +167,7 @@ Règles : chaque job est un script lancé par `spark-submit` ou `python`, **idem
 | Silver batch + GE | `spark/silver/build_silver.py --mode batch` | M | batch |
 | Contrôles GE seuls | `quality/run_checks.py --layer silver` | M | batch |
 | Réconciliation Gold | `spark/gold/reconcile.py` | M | batch |
+| Compactage des fichiers du streaming | `spark/silver/compact.py` | M | batch (maintenance, facultatif) |
 | Entraînement modèle 1 | `ml/training/train_regression.py` | H | batch |
 | Entraînement modèle 2 | `ml/training/train_classifier.py` | H | batch |
 | Monitoring horaire | `ml/monitoring/compute_monitoring.py` | H | batch |
@@ -260,7 +261,7 @@ Quand tu commences ou finis une tâche :
 | T1.11 | Catalogue v1 généré à partir du contrat (D-04) | S | 08/12 | 09/12 | contrat | ✅ |
 | **Phase 2 — Branchement sur le réel et compléments (09–11/12)** | | | | | | |
 | T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ✅ |
-| T2.2 | Robustesse streaming : redémarrage, checkpoints, taux de rejet GE | M | 10/12 | 10/12 | son bloc | ⬜ |
+| T2.2 | Robustesse streaming : redémarrage, checkpoints, taux de rejet GE | M | 10/12 | 10/12 | son bloc | ✅ |
 | T2.3 | Modèle 1 réentraîné sur Silver réel → registre MLflow | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | 🔄 |
 | T2.4 | Scoring streaming → `gold.predictions` | H | 10/12 | 10/12 | Silver réel (sinon échantillon) | 🔄 |
 | T2.5 | Monitoring horaire réel → `gold.monitoring_hourly`, `gold.model_versions` | H | 10/12 | 10/12 | son bloc | ⬜ |
@@ -407,10 +408,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** test d'idempotence passé (on rejoue un lot, les comptages ne bougent pas), résultat noté dans la Trace pour le rapport.
 - **Trace :** branche `manal/T2.1-reconcile`. Commande : `spark-submit spark/gold/reconcile.py`. Gold = lignes `batch` avant le 01/01/2025 + lignes `stream` à partir du 01/01/2025 ; `MERGE` sur (`pickup_date`, `trip_id`), seules les lignes nouvelles ou modifiées entrent dans le `MERGE` ; suppressions dans une étape séparée. Construit aussi `dim.zones` (265 zones, depuis le CSV TLC). 1er passage : 10 930 287 lignes insérées (batch 10 822 569 + stream 107 718), 0 hors frontière. **Idempotence :** (1) relance sans changement → insérées 0 · mises à jour 0 · supprimées 0 · fichiers +0 −0 · version Delta 3 → 3 ; (2) rejeu complet du flux Silver (checkpoint supprimé, 111 981 événements relus en 3 micro-lots) → `silver.trips` stream reste 107 718, quarantaine stream 4 263, puis réconciliation → 0 · 0 · 0, version 3 → 3, 10 930 287 `trip_id` distincts. Correctif T1.6 : la quarantaine streaming passe par un `MERGE` sur son contenu (avant : `txnVersion`, qui laissait passer des doublons avec un nouveau checkpoint).
 
-#### T2.2 — Robustesse streaming — M — ⬜
+#### T2.2 — Robustesse streaming — M — ✅
 - **Quoi :** tester arrêt et redémarrage des jobs continus, vérifier les checkpoints, mesurer le taux de rejet GE sur 2025 (il devrait refléter les changements de 2025).
 - **Fini quand :** aucun doublon ni perte après un redémarrage, chiffres notés dans la Trace.
-- **Trace :**
+- **Trace :** branche `manal/T2.2-robustesse`. Rejeu complet janvier–février 2025 (15 %, ×600) avec deux incidents : (1) `docker kill` (SIGKILL) de `bronze-stream` et `silver-stream` en plein micro-lot, relance 3 min plus tard → reprise au lot interrompu (Bronze lot 87, offsets Kafka 212 568 → 212 729 ; Silver lot 10, versions Bronze 84 → 89) ; (2) mise en veille du PC pendant 7 h 30 (toute la chaîne gelée) → reprise seule au réveil. **Bilan :** Postgres 1 057 916 trajets distincts ; topic 1 058 768 événements, dont 852 renvoyés en double par Debezium au réveil (livraison « au moins une fois ») ; Bronze stream 1 058 768 lignes = chaque offset exactement une fois ; Silver stream 1 029 464 lignes, `trip_id` uniques ; quarantaine stream 28 451 ; Silver + quarantaine = 1 057 915 (1 collision de `trip_id` entre deux trajets différents, dédoublonnée comme en batch). **Taux de rejet 2025 : 2,69 %** (2024 : 2,86 %) — `montant_negatif` 1,66 %, `duree_hors_1_180` 0,90 %, `depart_apres_arrivee` 0,10 %, `trajet_immobile` 0,02 %, `vitesse_aberrante` 0,01 %, `date_hors_periode` 4 lignes. Correctif : la quarantaine streaming ne compare plus `_ingestion_ts` (un événement renvoyé dans un autre micro-lot aurait créé un doublon), test ajouté. Gold réconciliée : 11 852 033 lignes (921 746 insérées, version 3 → 4). **Compactage** (`spark/silver/compact.py`, `OPTIMIZE` sur la partie streaming) : Bronze 275 → 1 fichier, Silver 2025 115 → 59 (un par jour), quarantaine 57 → 1, lignes inchangées ; relancé : +0 −0 ; services streaming sans erreur pendant le compactage.
 
 #### T2.3 — Modèle 1 sur données réelles — H — 🔄
 - **Quoi :** réentraîner sur `silver.trips` réel (si R2 est en retard, rester sur l'échantillon), enregistrer dans le registre MLflow, écrire `gold.model_versions`.
@@ -668,3 +669,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-13 · Salma · T2.8 · 🔄 · — · dashboard Superset créé par API + export ZIP ; `serving` de test sans Spark (`scripts/seed_serving_mock.sql`) ; fix `platform: linux/amd64` pour Superset sur Mac M1/M2
 - 2026-12-14 · Manal · T1.6 · ✅ · manal/T2.1-reconcile · correctif : quarantaine streaming écrite par `MERGE` sur son contenu (plus de doublons si le checkpoint est recréé) ; rejeu complet testé
 - 2026-12-14 · Manal · T2.1 · ✅ · manal/T2.1-reconcile · `gold.trips` réelle (10 930 287 lignes, frontière 01/01/2025) + `dim.zones` (265 zones) ; idempotence : relance et rejeu complet → 0 · 0 · 0, version Delta inchangée ; **H : `dim.zones` disponible pour le cube ; S : `spark/gold/reconcile.py` est dans `main`, l'étape Gold du DAG n'est plus un `echo`**
+- 2026-12-14 · Manal · T2.2 · ✅ · manal/T2.2-robustesse · rejeu complet janvier–février 2025 ; `docker kill` en plein micro-lot puis veille de 7 h 30 : ni perte ni doublon dans Silver ; taux de rejet 2025 2,69 % ; quarantaine streaming corrigée (événements renvoyés par Debezium) ; `gold.trips` = 11 852 033 lignes jusqu'au 28/02/2025 ; **H : Gold et Silver contiennent maintenant tout janvier–février 2025 (période de dérive incluse)**
+- 2026-12-14 · Manal · — · ✅ · manal/T2.2-robustesse · §2.4 : ligne « Compactage des fichiers du streaming » (`spark/silver/compact.py`) ajoutée ; **S : étape facultative du DAG, après la réconciliation Gold** (275 → 1 fichier sur Bronze stream)
