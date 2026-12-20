@@ -213,6 +213,9 @@ def run_examples(spark: SparkSession, export: str | None, source: str, path: str
           f"Généré par `spark/gold/build_cube.py --source {source}` à partir de `{path}`.",
           f"Cellules de moins de {MIN_CELL_TRIPS} trajets exclues (§0 RGPD). "
           "`bias` = prédit − réel (positif : le modèle surestime la durée).\n"]
+    if source == "silver":
+        md.insert(-1, "Trajets 2025 = le flux rejoué, soit 15 % des trajets (D-02) : comparer les MAE et les "
+                      "biais d'une période à l'autre, pas les volumes.")
     for title, note, sql in EXAMPLES:
         log(title)
         pdf = spark.sql(sql).toPandas()
