@@ -11,6 +11,8 @@ gold.predictions, micro-lot par micro-lot, avec le même code que le batch (ml/s
   - Idempotent : checkpoint Spark + MERGE sur (trip_id, model_version). Un redémarrage reprend
     après le dernier micro-lot validé ; un micro-lot rejoué met à jour les mêmes lignes.
   - Chaque micro-lot passe check_schema(..., check_nulls=True) avant écriture.
+  - `skipChangeCommits` : les commits qui modifient Silver (MERGE du batch, compactage) sont ignorés ;
+    seuls les ajouts sont lus.
   - La durée réelle est connue dans Silver (un trajet arrive une fois terminé) :
     actual_min = duration_min, comme en batch.
 
@@ -107,7 +109,9 @@ def main() -> int:
     versions = VersionCache(spark, mlflow, args.extra_version)
     versions.current()  # charge le modèle avant le premier micro-lot (erreur immédiate si le registre est vide)
 
-    reader = spark.readStream.format("delta")
+    # Silver est aussi réécrite par le batch (MERGE, compactage) : sans cette option, le flux s'arrête
+    # avec « data update » à chaque relance du batch. On ne lit que les ajouts (trajets du flux).
+    reader = spark.readStream.format("delta").option("skipChangeCommits", "true")
     if args.max_files:
         reader = reader.option("maxFilesPerTrigger", args.max_files)
     trips = reader.load(src)
