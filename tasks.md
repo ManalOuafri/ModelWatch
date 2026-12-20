@@ -278,7 +278,7 @@ Quand tu commences ou finis une tâche :
 | **Phase 4 — Livrables (11–13/12)** | | | | | | |
 | T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | 🔄 |
 | T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ⬜ |
-| T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | 🔄 |
+| T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | ✅ |
 | T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ✅ |
 | T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
 | T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ⬜ |
@@ -500,9 +500,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** rapport complet de 15–20 pages, relu, exporté en PDF.
 - **Trace :**
 
-#### T4.3 — Rapport : sections 4–5 — H — 🔄
+#### T4.3 — Rapport : sections 4–5 — H — ✅
 - **Fini quand :** sections remises à M avant R5.
 - **Trace :** 2026-12-10 · Hajar · 🔄 · brouillon des sections 4 (cube Spark SQL) et 5 (exploration, features, modèles 1 et 2, monitoring, dérive du 05/01/2025, MLflow, limites) rédigé, avec une figure de la dérive hebdomadaire (MAE, biais, PSI) ; remis à M hors Git. **Reste** : chiffres sur les tables réelles (R2/R3), seuil D-06 et choix PSI / colonne `bias`.
+  2026-12-20 · Hajar · ✅ · branche `hajar/T4.3-rapport`, commit `T4.3: sections 4–5 du rapport` · **`docs/rapport/sections_4_5.md`** + figure 1 (`docs/rapport/figures/derive_hebdo.png`, v1 seule, tirée du cube réel) dans Git pour l'assemblage (**M**). Tous les chiffres viennent de la chaîne réelle (`--source silver`) : v1 sur la vraie Silver (MAE 4,62), cube 4 762 lignes et Q2–Q4 réelles, alertes 27,5 % → 96,4 %, MAE mensuelle 4,75 / 4,40 / 4,20 ; ajouts : réentraînement v2 (février : MAE 4,23 → 3,42, biais +2,17 → −0,30, alertes 79,6 % → 3,0 %), registre sur le serveur MLflow, limites « flux à 15 % » (PSI gonflé, modèle 2 entraîné sur 100 %). Plus aucun `[À COMPLÉTER]`.
 
 #### T4.4 — Rapport : sections 6–7 — S — ✅
 - **Fini quand :** sections remises à M avant R5.
@@ -691,3 +692,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-20 · Hajar · T2.5 · ✅ · hajar/T2.5-monitoring-reel · monitoring réel : dérive visible après le 05/01/2025 (alertes zone 0 : 27,5 % → 96,4 %, biais −2,07 → +2,71 min) ; v2 sur février : biais −0,30, alertes 3 %
 - 2026-12-20 · Hajar · R3 · ✅ · hajar/T2.5-monitoring-reel · **R3 atteinte : `gold.predictions`, `gold.monitoring_hourly`, `gold.model_versions` réelles** dans `lakehouse/gold/` ; **S : ces tables sont sur ma machine (le lakehouse n'est pas dans Git) : je t'envoie un zip pour `publish_serving.py --source gold`, ou on publie depuis mon poste**
 - 2026-12-20 · Hajar · T2.7 · ✅ · hajar/T2.5-monitoring-reel · cube sur les tables réelles avec `dim.zones` ; `ml/cube_examples.md` régénéré depuis le réel
+- 2026-12-20 · Hajar · T4.3 · ✅ · hajar/T4.3-rapport · sections 4–5 + figure 1 dans `docs/rapport/`, chiffres réels ; **M : prêtes pour l'assemblage (T4.2)**
