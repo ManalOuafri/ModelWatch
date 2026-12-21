@@ -269,7 +269,7 @@ Quand tu commences ou finis une tâche :
 | T2.7 | Cube Spark SQL + 3–4 requêtes d'exemple | H | 11/12 | 11/12 | son bloc | ✅ |
 | T2.8 | Dashboard Superset (4 KPI → décisions) | S | 09/12 | 11/12 | tables de test → réel | 🔄 |
 | T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | 🔄 |
-| T2.10 | Sécurité : rôles Postgres/Superset/Grafana, `.env`, sel | S | 09/12 | 10/12 | son bloc | 🔄 |
+| T2.10 | Sécurité : rôles Postgres/Superset/Grafana, `.env`, sel | S | 09/12 | 10/12 | son bloc | ✅ |
 | T2.11 | DAG complet sur les vrais scripts, run vert | S | 10/12 | 11/12 | scripts disponibles | 🔄 |
 | **Phase 3 — Intégration (11/12)** | | | | | | |
 | T3.1 | Test bout en bout depuis un clone propre (R4) | M | 11/12 | 11/12 | tout | 🔄 |
@@ -462,7 +462,7 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** les panneaux bougent pendant le rejeu et l'alerte se déclenche sur la semaine du 05/01/2025.
 - **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · `dashboards/grafana/` : source PostgreSQL en `mw_lecture` (mot de passe depuis `.env`), dashboard « ModelWatch — monitoring temps réel » provisionné (11 panneaux : état d'alerte, heures en alerte, MAE horaire vs seuil, PSI, MAE glissante 60 min + biais glissant 24 h, débit, activité du scoring, risque modèle 2, chronologie des alertes, zones en alerte), rafraîchi toutes les 10 s ; volumes ajoutés dans `compose.ops.yml`. Requêtes testées sur PostgreSQL 16. Limite : lag Kafka non affiché (pas d'exporteur Prometheus). Reste : vérifier pendant le rejeu.
 
-#### T2.10 — Sécurité — S — 🔄
+#### T2.10 — Sécurité — S — ✅
 - **Quoi :** rôles PostgreSQL `ingestion` / `analyste` / `lecture`, rôles équivalents dans Superset et Grafana, `.env.example` à jour.
 - **Fini quand :** le rôle `lecture` ne voit que les vues masquées de `serving` (vérifié et noté).
 - **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · rôles `mw_ingestion` / `mw_analyste` / `mw_lecture` créés par `publish_serving.py` (mots de passe `.env`) ; PUBLIC sans droits sur `modelwatch`, `public`, ni connexion à airflow/mlflow/superset ; vérification à chaque publication : `mw_lecture` lit les vues, aucune cellule < 10, refus sur `serving.monitoring_hourly` (testé sur PostgreSQL 16). Superset Gamma / Grafana Viewer documentés. Reste : vérification sur ops-postgres.
@@ -701,3 +701,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-21 · Salma · T2.11 · 🔄 · main · DAG réordonné (bug §10 de T3.1, ordre confirmé par H) : modèle 1 → scoring → monitoring → modèle 2 → monitoring (`risk_score`) → cube → publication ; paramètre `training_grid` (quick/smoke), délai des entraînements porté à 8 h ; testé avec `dag.test` et Spark simulé ; reste le run vert dans l'UI
 - 2026-12-21 · Hajar · T2.4 · ✅ · hajar/T3.3-rejeu-direct · prédictions en continu pendant un vrai rejeu (Kafka, Debezium, lakehouse séparé `_live`) : 67 385 trajets rejoués → 65 129 notés, 0 doublon ; promotion de v2 en direct → bascule sans redémarrage ; reprise après arrêt sans rien refaire
 - 2026-12-21 · Hajar · T3.3 · ✅ · hajar/T3.3-rejeu-direct · scénario joué sur la chaîne réelle : alerte toutes zones allumée avec v1 (24/24 h le 04/01), promotion de v2, alerte éteinte (1/24 h les 06–07/01) ; réglages pour la répétition dans la trace ; **S : écrans Grafana et Superset**
+- 2026-12-21 · Salma · T1.10/T2.10 · 🔄/✅ · main · publication des tables Gold réelles (`publish_serving.py --source gold`) : 230 276 lignes de monitoring, 04/12/2024 → 28/02/2025 ; contrôles du script passés sur ops-postgres (`mw_lecture` limité aux vues, aucune cellule < 10 trajets)
+- 2026-12-21 · Salma · T2.9/T4.4 · 🔄 · main · Grafana vérifié sur les données réelles, captures et lignage ajoutés aux sections 6–7 ; alerte presque continue dès le 02/01 (fêtes + péage) ; restent les captures Superset et DAG

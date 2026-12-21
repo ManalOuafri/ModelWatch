@@ -94,7 +94,7 @@ modèle se trompe (aéroports JFK et LaGuardia notamment).
 
 Le dashboard « ModelWatch — monitoring temps réel » est provisionné au démarrage
 (`dashboards/grafana/`) : source de données et panneaux sont du code versionné, rien n'est configuré
-à la main. Il se rafraîchit toutes les 10 s pendant le rejeu de janvier–février 2025 :
+à la main. Il se rafraîchit toutes les 10 s :
 
 - état d'alerte courant et nombre d'heures en alerte ;
 - MAE horaire comparée au seuil métier ;
@@ -105,12 +105,21 @@ Le dashboard « ModelWatch — monitoring temps réel » est provisionné au dé
 - risque de dégradation (seuil 0,7) et chronologie des alertes heure par heure ;
 - tableau des zones en alerte.
 
-Sur la semaine du 05/01/2025 (péage de congestion de Manhattan), la MAE ne monte presque pas — les
-trajets deviennent plus courts — mais le biais passe d'environ −2 à +2,7 min et le PSI double :
-c'est le biais 24 h de la règle D-06 qui déclenche l'alerte, et c'est ce que montre le panneau
-correspondant.
+Les captures ci-dessous portent sur les tables Gold réelles publiées dans `serving` (230 276 lignes de
+monitoring, du 04/12/2024 au 28/02/2025), pour `duration_gbt-v1`. Sur la période affichée (28/12 – 20/01),
+428 heures sur 553 sont en alerte, alors que la MAE horaire dépasse rarement le seuil : c'est le biais
+glissant sur 24 h de la règle D-06 qui déclenche l'alerte. Elle devient presque continue dès le 02/01,
+avant le péage de congestion du 05/01 : l'effet des fêtes et celui du péage se superposent (§5.6), et le
+dashboard ne permet pas à lui seul de les séparer.
 
-*[Figure : capture Grafana pendant le rejeu, alerte déclenchée]*
+![Grafana : état d'alerte, MAE, PSI](figures/grafana_alerte.jpg)
+
+*Figure : dashboard Grafana, 28/12/2024 – 20/01/2025, données réelles — état d'alerte, MAE et PSI.*
+
+![Grafana : biais, risque, chronologie des alertes, zones](figures/grafana_zones.jpg)
+
+*Figure : même période — biais glissant, risque du modèle 2, alertes heure par heure et zones en alerte.
+La baisse du débit au 01/01 vient de l'échantillon : le flux 2025 ne rejoue que 15 % des trajets (D-02).*
 
 **Limite.** Le lag et le débit Kafka ne sont pas affichés : il faudrait un exporteur Prometheus
 (kafka-exporter) et une source Prometheus, non ajoutés faute de mémoire sur un poste de développement.
@@ -140,7 +149,9 @@ choisi un **catalogue versionné généré à partir du code** :
 Le catalogue couvre 20 objets : les 6 tables du contrat, Bronze, la quarantaine, les 5 tables et
 7 vues de `serving`.
 
-*[Figure : extrait de catalog.html — lignage]*
+![Lignage des données](figures/lignage.png)
+
+*Figure : lignage généré par `governance/build_catalog.py`, des sources aux dashboards.*
 
 ## 7.2 Sécurité
 
