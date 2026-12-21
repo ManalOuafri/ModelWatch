@@ -607,7 +607,7 @@ Quand tu commences ou finis une tâche :
 
 | Date | Tâche / bloc | Problème | Responsable | Résolu ? |
 |---|---|---|---|---|
-| 2026-12-21 | T3.1 → T2.6, T2.11 (H, S) | Ordre des étapes sur un environnement neuf : `train_classifier.py` lit `gold.monitoring_hourly`, qui n'existe qu'après `compute_monitoring.py` → échec (`gold.monitoring_hourly absente`). Ordre qui marche (testé) : modèle 1 → scoring → monitoring → modèle 2 → monitoring (remplit `risk_score`) → cube. **S : le DAG enchaîne modèle 1 → modèle 2 → scoring → monitoring** (à réordonner ; H confirme l'ordre). | H, S | 🔄 H ✅ 21/12 : ordre confirmé (Journal) ; S : réordonner le DAG |
+| 2026-12-21 | T3.1 → T2.6, T2.11 (H, S) | Ordre des étapes sur un environnement neuf : `train_classifier.py` lit `gold.monitoring_hourly`, qui n'existe qu'après `compute_monitoring.py` → échec (`gold.monitoring_hourly absente`). Ordre qui marche (testé) : modèle 1 → scoring → monitoring → modèle 2 → monitoring (remplit `risk_score`) → cube. **S : le DAG enchaîne modèle 1 → modèle 2 → scoring → monitoring** (à réordonner ; H confirme l'ordre). | H, S | ✅ 21/12 : ordre confirmé par H (Journal), DAG réordonné par S (T2.11) |
 
 ---
 
@@ -697,3 +697,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-21 · Hajar · T2.4 · 🔄 · hajar/T2.4-chargement-cluster · bug de M corrigé : modèle MLflow téléchargé dans un dossier partagé (`lakehouse/_tmp/mlflow`) au lieu du `/tmp` du driver ; testé en mode cluster (scoring MAE 4,111, monitoring 570 alertes, identiques) ; l'`ERROR mlflow-artifacts` à l'enregistrement est sans effet (MLflow réessaie par `dfs_tmpdir`)
 - 2026-12-21 · Hajar · T2.6 · ✅ · hajar/T2.4-chargement-cluster · **ordre confirmé sur un environnement neuf** : modèle 1 → scoring → monitoring → modèle 2 → monitoring (remplit `risk_score`) → cube. Le modèle 2 apprend sur `gold.monitoring_hourly`, qui doit exister. Une fois les modèles enregistrés, un passage normal du DAG = scoring → monitoring → cube (les entraînements ne sont relancés que pour un réentraînement). **S : réordonner le DAG**
 - 2026-12-21 · Hajar · — · ✅ · hajar/T2.4-chargement-cluster · §10 : lignes « R2 pas annoncée » (résolue le 13/12), « D-06 » (résolue le 10/12) et « `load_spark_model` » (corrigée) retirées
+- 2026-12-21 · Salma · T2.11 · 🔄 · main · DAG réordonné (bug §10 de T3.1, ordre confirmé par H) : modèle 1 → scoring → monitoring → modèle 2 → monitoring (`risk_score`) → cube → publication ; paramètre `training_grid` (quick/smoke), délai des entraînements porté à 8 h ; testé avec `dag.test` et Spark simulé ; reste le run vert dans l'UI

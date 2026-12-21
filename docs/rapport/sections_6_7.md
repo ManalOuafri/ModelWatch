@@ -26,8 +26,11 @@ Le DAG `modelwatch_batch` (`airflow/dags/modelwatch_dag.py`) enchaîne toutes le
 contrat (§2.4) :
 
 téléchargement → Bronze → Silver + Great Expectations → **contrôle GE bloquant** → réconciliation Gold
-→ entraînement des modèles 1 et 2 (optionnel) → scoring → monitoring horaire → cube Spark SQL →
-publication `serving`.
+→ entraînement du modèle 1 (optionnel) → scoring → monitoring horaire → entraînement du modèle 2 et
+second monitoring (optionnels) → cube Spark SQL → publication `serving`.
+
+Le modèle 2 s'entraîne sur `gold.monitoring_hourly` : il passe donc après le scoring et le monitoring,
+et le monitoring est relancé pour remplir `risk_score` avec ce modèle.
 
 *[Figure : capture du graphe du DAG dans l'interface Airflow, run vert]*
 
@@ -45,7 +48,7 @@ Trois choix de conception :
    règle : la suite (Gold, ML, dashboards) ne part pas sur des données invalides.
 
 Le DAG est déclenché à la main (démo), avec des paramètres : télécharger ou non les données,
-réentraîner ou non (≈ 40 min), source des jobs ML. Un second DAG léger, `modelwatch_publication`,
+réentraîner ou non (de 15 min à plusieurs heures selon la grille), source des jobs ML. Un second DAG léger, `modelwatch_publication`,
 republie seulement `serving` pour rafraîchir les dashboards. Les jobs continus (rejeu, Bronze/Silver
 streaming, scoring streaming) ne sont pas dans Airflow : ce sont des services Docker qui tournent en
 permanence (D-07), Airflow n'étant pas fait pour des tâches sans fin.

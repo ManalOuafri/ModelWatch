@@ -1,8 +1,13 @@
 """DAG ModelWatch (bloc S, T1.9 + T2.11) : toute la chaîne batch du §2.4 de tasks.md.
 
     téléchargement → Bronze → Silver + GE → contrôle GE bloquant → réconciliation Gold
-      → [entraînement modèle 1 → modèle 2] (optionnel) → scoring batch → monitoring
-      → cube → publication serving (PostgreSQL) → Superset / Grafana
+      → [entraînement modèle 1] → scoring batch → monitoring
+      → [entraînement modèle 2 → monitoring avec risk_score] → cube
+      → publication serving (PostgreSQL) → Superset / Grafana
+    (entre crochets : seulement si run_training=true)
+
+Le modèle 2 s'entraîne sur gold.monitoring_hourly : il passe donc après le scoring et le
+monitoring, puis le monitoring est relancé pour remplir risk_score (bug trouvé en T3.1, §10).
 
 Principes
 - Les jobs Spark ne tournent pas dans Airflow (Python 3.11 ≠ 3.10 de l'image Spark, T0.5) :
@@ -16,7 +21,8 @@ Principes
 - Jobs continus (rejeu, Bronze/Silver streaming, scoring streaming) : hors DAG (D-07).
 - Paramètres au déclenchement (Trigger DAG w/ config) :
     run_download   (false) : télécharger les Parquet TLC (inutile s'ils sont déjà dans data/raw)
-    run_training   (false) : réentraîner les modèles 1 et 2 (~40 min, voir T1.7)
+    run_training   (false) : entraîner les modèles 1 et 2 (obligatoire si le registre MLflow est vide)
+    training_grid  (quick) : grille du modèle 1 ; quick = plusieurs heures, smoke = essai rapide (~15 min)
     source         (auto)  : --source passé aux jobs de H (auto | silver | sample | raw_all)
     publish_source (auto)  : --source de la publication (auto | gold | dev | sample | mock)
 """
@@ -40,6 +46,7 @@ SPARK_REPO = "/opt/modelwatch"  # chemin du repo dans les conteneurs Spark (T0.5
 SPARK_EXTRA = os.environ.get("MODELWATCH_SPARK_EXTRA", "")
 
 H_SOURCE = "{{ params.source }}"
+TRAINING_TIMEOUT = timedelta(hours=8)  # grille quick : plusieurs heures sur le worker 2 cœurs / 2 Go (T3.1)
 
 
 def _exists(script: str) -> bool:
@@ -115,6 +122,8 @@ with DAG(
     params={
         "run_download": Param(False, type="boolean", description="Télécharger les Parquet TLC"),
         "run_training": Param(False, type="boolean", description="Réentraîner les modèles 1 et 2"),
+        "training_grid": Param("quick", enum=["quick", "smoke"],
+                               description="Grille du modèle 1 (smoke = essai rapide)"),
         "source": Param("auto", enum=["auto", "silver", "sample", "raw_all"],
                         description="--source des jobs ML (H)"),
         "publish_source": Param("auto", enum=["auto", "gold", "dev", "sample", "mock"],
@@ -125,12 +134,13 @@ with DAG(
 
     def step(task_id: str, script: str, args: str = "", kind: str = "spark",
              optional_param: str | None = None, trigger_rule: str = "all_success",
-             doc: str = "") -> PythonOperator:
+             doc: str = "", timeout: timedelta | None = None) -> PythonOperator:
         return PythonOperator(
             task_id=task_id,
             python_callable=run_step,
             op_kwargs={"script": script, "args": args, "kind": kind, "optional_param": optional_param},
             trigger_rule=trigger_rule,
+            execution_timeout=timeout or default_args["execution_timeout"],
             doc_md=doc or f"`{script} {args}`",
         )
 
@@ -147,18 +157,21 @@ with DAG(
     reconcile = step("reconciliation_gold", "spark/gold/reconcile.py",
                      doc="M · MERGE silver → gold.trips, frontière 01/01/2025 (T2.1)")
 
-    train_reg = step("entrainement_modele1", "ml/training/train_regression.py", f"--source {H_SOURCE}",
-                     optional_param="run_training", doc="H · GBT durée de trajet (T1.7, T2.3)")
-    train_clf = step("entrainement_modele2", "ml/training/train_classifier.py", f"--source {H_SOURCE}",
-                     optional_param="run_training", trigger_rule="none_failed",
-                     doc="H · régression logistique risque de dégradation (T2.6)")
-
+    train_reg = step("entrainement_modele1", "ml/training/train_regression.py",
+                     f"--source {H_SOURCE} --grid {{{{ params.training_grid }}}}",
+                     optional_param="run_training", timeout=TRAINING_TIMEOUT, doc="H · GBT durée de trajet (T1.7, T2.3)")
     score = step("scoring_batch", "ml/scoring/score_batch.py", f"--source {H_SOURCE}",
                  trigger_rule="none_failed", doc="H · gold.predictions (T1.8)")
     monitoring = step("monitoring_horaire", "ml/monitoring/compute_monitoring.py", f"--source {H_SOURCE}",
                       doc="H · gold.monitoring_hourly : MAE, PSI, risk_score, alert D-06 (T2.5)")
+    train_clf = step("entrainement_modele2", "ml/training/train_classifier.py", f"--source {H_SOURCE}",
+                     optional_param="run_training", timeout=TRAINING_TIMEOUT,
+                     doc="H · régression logistique risque de dégradation, lit gold.monitoring_hourly (T2.6)")
+    monitoring_risk = step("monitoring_risk_score", "ml/monitoring/compute_monitoring.py",
+                           f"--source {H_SOURCE}", optional_param="run_training",
+                           doc="H · monitoring relancé : remplit risk_score avec le nouveau modèle 2")
     cube = step("cube_spark_sql", "spark/gold/build_cube.py", f"--source {H_SOURCE}",
-                doc="H · cube Spark SQL (T2.7)")
+                trigger_rule="none_failed", doc="H · cube Spark SQL (T2.7)")
     publish = step("publication_serving", "scripts/publish_serving.py",
                    "--source {{ params.publish_source }}",
                    doc="S · gold.* → PostgreSQL serving.* + vues masquées < 10 + rôles (T1.10, T2.10)")
@@ -166,7 +179,8 @@ with DAG(
     end = EmptyOperator(task_id="fin")
 
     start >> download >> bronze >> silver >> ge_check >> reconcile
-    reconcile >> train_reg >> train_clf >> score >> monitoring >> cube >> publish >> end
+    reconcile >> train_reg >> score >> monitoring
+    monitoring >> train_clf >> monitoring_risk >> cube >> publish >> end
 
 
 # DAG léger pour la démo : seulement la publication (tables de test ou Gold réel), ~1 min.
