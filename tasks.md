@@ -257,7 +257,7 @@ Quand tu commences ou finis une tâche :
 | T1.7 | Baseline + modèle 1 (régression) + MLflow local | H | 08/12 | 09/12 | Parquet bruts → échantillon | ✅ |
 | T1.8 | Scoring + MAE/PSI en batch, écrits au format du contrat | H | 09/12 | 09/12 | échantillon | ✅ |
 | T1.9 | DAG Airflow avec tous les points d'entrée du §2.4 (`echo` si absents) | S | 08/12 | 09/12 | contrat | 🔄 |
-| T1.10 | Publication `gold.*` → `serving.*` + vues avec masquage < 10 | S | 08/12 | 09/12 | tables de test | 🔄 |
+| T1.10 | Publication `gold.*` → `serving.*` + vues avec masquage < 10 | S | 08/12 | 09/12 | tables de test | ✅ |
 | T1.11 | Catalogue v1 généré à partir du contrat (D-04) | S | 08/12 | 09/12 | contrat | ✅ |
 | **Phase 2 — Branchement sur le réel et compléments (09–11/12)** | | | | | | |
 | T2.1 | Réconciliation Gold : `MERGE` + test d'idempotence | M | 09/12 | 10/12 | son bloc | ✅ |
@@ -391,7 +391,7 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** le DAG s'exécute de bout en bout dans l'UI.
 - **Trace :** 2026-12-13 · Salma · 🔄 · branche salma/T1.9-T3.2-plateforme, commit 559182a · `airflow/dags/modelwatch_dag.py` : DAG `modelwatch_batch`, une tâche par point d'entrée batch du §2.4 (téléchargement → Bronze → Silver + GE → contrôle GE bloquant → réconciliation → entraînement 1 et 2 → scoring → monitoring → cube → publication) ; chaque tâche fait `docker exec` dans spark-master via le SDK `docker` du provider (pas de binaire docker dans Airflow) ; script absent → `echo` (aujourd'hui : `spark/gold/reconcile.py`) ; code ≠ 0 → échec ; paramètres `run_download`, `run_training` (false par défaut), `source`, `publish_source` ; 2e DAG `modelwatch_publication`. Testé hors du poste : DAG chargé sans erreur (Airflow 2.11.2) et `dag.test` complet vert avec exécution Spark simulée. Reste : run dans l'UI sur la stack Docker.
 
-#### T1.10 — Publication vers PostgreSQL — S — 🔄
+#### T1.10 — Publication vers PostgreSQL — S — ✅
 - **Quoi :** `scripts/publish_serving.py` copie les tables `gold.*` vers le schéma `serving` + vues avec masquage < 10 trajets. Développé sur les tables de test de T0.8.
 - **Fini quand :** les tables `serving.*` se remplissent depuis les tables de test, et la commande est idempotente.
 - **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · `scripts/publish_serving.py` : `gold.monitoring_hourly`, `gold.model_versions`, zones → `serving.*` (copies) ; `gold.predictions` → `serving.predictions_minute` et `serving.scoring_activity` (agrégats par minute, aucune ligne par trajet publiée) ; TRUNCATE + INSERT (idempotent, vues conservées) ; horodatages en TIMESTAMP_NTZ (heure locale NY) ; source `auto` = gold → dev → sample → mock ; 7 vues `v_*` (cellules < 10 trajets retirées, seuil MAE test × 1,3). Vues, masquage et droits testés sur PostgreSQL 16 ; lecture Delta + écriture JDBC pas encore lancées dans le conteneur Spark.
@@ -703,3 +703,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-21 · Hajar · T3.3 · ✅ · hajar/T3.3-rejeu-direct · scénario joué sur la chaîne réelle : alerte toutes zones allumée avec v1 (24/24 h le 04/01), promotion de v2, alerte éteinte (1/24 h les 06–07/01) ; réglages pour la répétition dans la trace ; **S : écrans Grafana et Superset**
 - 2026-12-21 · Salma · T1.10/T2.10 · 🔄/✅ · main · publication des tables Gold réelles (`publish_serving.py --source gold`) : 230 276 lignes de monitoring, 04/12/2024 → 28/02/2025 ; contrôles du script passés sur ops-postgres (`mw_lecture` limité aux vues, aucune cellule < 10 trajets)
 - 2026-12-21 · Salma · T2.9/T4.4 · 🔄 · main · Grafana vérifié sur les données réelles, captures et lignage ajoutés aux sections 6–7 ; alerte presque continue dès le 02/01 (fêtes + péage) ; restent les captures Superset et DAG
+- 2026-12-21 · Salma · T1.10 · ✅ · main · `modelwatch_publication` vert dans Airflow sur les tables Gold réelles, relancé après une première publication à la main ; 1er essai arrêté faute de mémoire (code 137) : arrêter Kafka, Connect et MLflow avant de publier avec 8 Go
+- 2026-12-21 · Salma · T2.8/T4.4 · 🔄/✅ · main · dashboard Superset recréé par `superset_setup.py` sur les données réelles, rendu vérifié ; captures Superset et Airflow dans les sections 6–7 ; lancement du script : `docker exec -i modelwatch-ops-superset-1 python - < dashboards/superset/superset_setup.py` ; **reste T2.11 : run complet de `modelwatch_batch` dans l'UI**

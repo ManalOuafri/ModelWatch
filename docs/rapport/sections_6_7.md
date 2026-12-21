@@ -32,7 +32,19 @@ second monitoring (optionnels) → cube Spark SQL → publication `serving`.
 Le modèle 2 s'entraîne sur `gold.monitoring_hourly` : il passe donc après le scoring et le monitoring,
 et le monitoring est relancé pour remplir `risk_score` avec ce modèle.
 
-*[Figure : capture du graphe du DAG dans l'interface Airflow, run vert]*
+![Graphe du DAG modelwatch_batch](figures/airflow_dag.png)
+
+*Figure : graphe du DAG `modelwatch_batch` dans Airflow (structure ; ce n'est pas un run).*
+
+**État des tests.** L'ordre des tâches et l'arrêt de la chaîne en cas d'échec ont été vérifiés avec
+`dag.test` et une exécution Spark simulée. Les étapes ont été lancées une par une sur les données réelles
+(test de bout en bout, T3.1), mais le DAG complet n'a pas encore tourné d'un seul tenant dans l'interface.
+Le DAG `modelwatch_publication`, lui, a été exécuté dans Airflow sur les tables Gold réelles :
+
+![Run réussi du DAG modelwatch_publication](figures/airflow_publication.jpg)
+
+*Figure : run réussi de `modelwatch_publication`, le 21/12/2026. Le premier essai (en rouge) a été arrêté
+faute de mémoire (code 137) ; après l'arrêt des services inutiles à cette étape, le second a réussi en moins d'une minute.*
 
 Trois choix de conception :
 
@@ -85,10 +97,18 @@ Le dashboard « ModelWatch — décisions » traduit chaque KPI en décision :
 | Risque de dégradation (modèle 2) | risque moyen, tendance | planifier un réentraînement |
 | Erreur au-delà du seuil | heures en alerte par jour, zones à examiner | suspendre le modèle |
 
-Filtres : version, zone, arrondissement, période. Une carte de chaleur MAE × zone × jour montre où le
-modèle se trompe (aéroports JFK et LaGuardia notamment).
+Filtres : version, zone, arrondissement, période. Un tableau de la MAE par zone
+montre où le modèle se trompe (l'aéroport JFK, notamment, cumule beaucoup de trajets et une MAE élevée).
 
-*[Figure : capture du dashboard Superset, semaine du 05/01/2025]*
+![Superset : risque, heures en alerte, MAE et seuil](figures/superset_kpi.jpg)
+
+*Figure : dashboard Superset, 04/12/2024 – 28/02/2025, données réelles — risque du modèle 2, heures en
+alerte par jour et MAE de v1 comparée au seuil.*
+
+![Superset : MAE par version, PSI, zones](figures/superset_versions_zones.jpg)
+
+*Figure : même dashboard — MAE par version, PSI et zones. `duration_gbt-v2` passe sous v1 en février. Les
+MAE les plus élevées sont celles de zones avec très peu de trajets : elles sont à lire avec prudence.*
 
 ## 6.5 Grafana : monitoring temps réel
 
