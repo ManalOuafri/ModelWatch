@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import tempfile
 from dataclasses import dataclass
 
@@ -84,7 +85,18 @@ def download(mlflow, run_id: str, artifact_path: str) -> str:
 
 
 def load_spark_model(mlflow, ref: ModelRef):
-    return mlflow.spark.load_model(f"models:/{ref.name}/{ref.number}", dfs_tmpdir=dfs_tmpdir())
+    """Charge le PipelineModel d'une version du registre, lisible par tous les exécuteurs.
+
+    Avec le serveur MLflow, le modèle est d'abord téléchargé : par défaut dans le /tmp du driver
+    (spark-master), que les exécuteurs (spark-worker) ne voient pas. On le télécharge donc dans
+    `dfs_tmpdir()` (lakehouse, monté sur les deux), puis on l'efface : le modèle est en mémoire.
+    """
+    os.makedirs(dfs_tmpdir(), exist_ok=True)
+    dst = tempfile.mkdtemp(prefix="model_", dir=dfs_tmpdir())
+    try:
+        return mlflow.spark.load_model(f"models:/{ref.name}/{ref.number}", dfs_tmpdir=dfs_tmpdir(), dst_path=dst)
+    finally:
+        shutil.rmtree(dst, ignore_errors=True)
 
 
 def run_metric(mlflow, run_id: str, name: str) -> float | None:
