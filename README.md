@@ -27,7 +27,10 @@ docs/                   architecture, rapport, soutenance
 ## Lancement
 
 Prérequis : Docker (Docker Desktop sous Windows et macOS, **8 Go de RAM** alloués au minimum),
-Git, un shell bash (Git Bash sous Windows), environ 10 Go de disque. Toutes les commandes se
+Git, un shell bash (Git Bash sous Windows), environ 10 Go de disque. **Arrêter les autres
+conteneurs Docker** (`docker ps`) : le socle et un job Spark utilisent environ 4 Go de la RAM
+allouée à Docker ; s'il en manque, la machine virtuelle de Docker utilise le swap et les jobs
+Spark se bloquent (exécuteurs déconnectés du driver). Toutes les commandes se
 lancent **depuis la racine du repo**. Les jobs Spark tournent dans le conteneur `spark-master` :
 aucun Python ni Java à installer sur la machine.
 
@@ -80,8 +83,16 @@ docker compose -f docker/compose.core.yml exec spark-master spark-submit spark/s
 ```
 
 Résultat attendu : `silver.trips` 1 029 464 trajets 2025 (2,69 % en quarantaine), `gold.trips`
-11 852 033 trajets. Arrêter la chaîne temps réel :
-`docker compose -f docker/compose.core.yml --profile streaming stop`.
+11 852 033 trajets. Arrêter seulement la chaîne temps réel (le socle reste démarré ; un arrêt ou
+un redémarrage reprend sans perte ni doublon grâce aux checkpoints) :
+
+```bash
+docker compose -f docker/compose.core.yml stop replay bronze-stream silver-stream
+```
+
+Tout arrêter, socle compris : `docker compose -f docker/compose.core.yml --profile streaming stop`.
+Silver suit Bronze avec quelques micro-lots de retard : attendre une à deux minutes après la fin
+du rejeu avant de réconcilier Gold.
 
 ### 5. Modèles, scoring, monitoring et cube
 
@@ -91,14 +102,35 @@ d'abord le serveur (voir « Services ops ») :
 ```bash
 docker compose -f docker/compose.ops.yml up -d --build mlflow
 docker compose -f docker/compose.core.yml exec spark-master spark-submit ml/training/train_regression.py --source silver
-docker compose -f docker/compose.core.yml exec spark-master spark-submit ml/training/train_classifier.py --source silver
 docker compose -f docker/compose.core.yml exec spark-master spark-submit ml/scoring/score_batch.py --source silver
+docker compose -f docker/compose.core.yml exec spark-master spark-submit ml/monitoring/compute_monitoring.py --source silver
+docker compose -f docker/compose.core.yml exec spark-master spark-submit ml/training/train_classifier.py --source silver
 docker compose -f docker/compose.core.yml exec spark-master spark-submit ml/monitoring/compute_monitoring.py --source silver
 docker compose -f docker/compose.core.yml exec spark-master spark-submit spark/gold/build_cube.py --source silver
 ```
 
+Ordre au premier lancement : le modèle 2 s'entraîne sur `gold.monitoring_hourly`, produite par le
+monitoring à partir des prédictions du modèle 1 ; le monitoring est donc relancé une fois le
+modèle 2 enregistré, pour remplir `risk_score`.
+
+Durée : avec la grille par défaut (`--grid quick`, deux GBT de 60 itérations sur ~8,7 M trajets),
+l'entraînement du modèle 1 prend plusieurs heures avec le worker Spark du socle (2 cœurs,
+2 Go, pour tenir dans 8 Go alloués à Docker). Pour un essai rapide de
+la chaîne : `train_regression.py --source silver --grid smoke` (un GBT de 10 itérations, ~15 min).
+
 Scoring en continu pendant un rejeu : ajouter le profil `scoring`
 (`docker compose -f docker/compose.core.yml --profile streaming --profile scoring up -d`).
+
+### En cas de problème
+
+- **Job Spark bloqué, exécuteurs « disassociated » ou « heartbeat timed out »** : mémoire
+  insuffisante dans Docker. Arrêter les autres conteneurs (`docker ps`) et relancer le job (les
+  jobs sont idempotents).
+- **`--build` échoue sur `pip install` avec `CERTIFICATE_VERIFY_FAILED`** : un antivirus inspecte le
+  HTTPS (ex. Avast, « Agent Web → analyse HTTPS ») et les conteneurs ne connaissent pas son
+  certificat. Désactiver cette analyse le temps du build, puis la réactiver.
+- **Port déjà utilisé** au démarrage : un autre conteneur ou service occupe un des ports listés en
+  tête de `docker/compose.core.yml` ou `docker/compose.ops.yml` ; l'arrêter.
 
 ## Services ops (T0.7)
 
