@@ -14,4 +14,5 @@ driver = sys.argv[2] if len(sys.argv) > 2 else "postgresql+psycopg2"
 user = quote(os.environ["POSTGRES_USER"], safe="")
 password = quote(os.environ["POSTGRES_PASSWORD"], safe="")
 host = os.environ.get("OPS_POSTGRES_HOST", "ops-postgres")
-print(f"{driver}://{user}:{password}@{host}:5432/{db}")
+# Sans retour à la ligne : Airflow (…_CMD) garde la sortie telle quelle, « airflow\n » serait le nom de la base.
+sys.stdout.write(f"{driver}://{user}:{password}@{host}:5432/{db}")

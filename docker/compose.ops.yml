@@ -75,6 +75,8 @@ services:
     <<: *env
     build: ./ops/mlflow
     image: modelwatch/mlflow:2.22.4
+    # Comme Superset : l'image arm64 de ghcr.io/mlflow/mlflow:v2.22.4 plante sur Mac Apple Silicon (« exec format error »).
+    platform: linux/amd64
     depends_on:
       ops-postgres:
         condition: service_healthy
