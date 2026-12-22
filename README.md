@@ -121,6 +121,41 @@ la chaîne : `train_regression.py --source silver --grid smoke` (un GBT de 10 it
 Scoring en continu pendant un rejeu : ajouter le profil `scoring`
 (`docker compose -f docker/compose.core.yml --profile streaming --profile scoring up -d`).
 
+### 6. Orchestration et dashboards
+
+Remplir dans `.env` les secrets des services ops : `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_SECRET_KEY`,
+`SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` (clés : `openssl rand -hex 32`)
+et les mots de passe des rôles PostgreSQL `PG_ROLE_INGESTION_PASSWORD`, `PG_ROLE_ANALYSTE_PASSWORD`,
+`PG_ROLE_LECTURE_PASSWORD` (le rôle lecture sert à Superset et Grafana). Le socle (étape 3) doit
+tourner : Airflow lance les jobs dans son conteneur `spark-master`.
+
+```bash
+docker compose -f docker/compose.ops.yml up -d --build    # Airflow, MLflow, Superset, Grafana (quelques minutes)
+```
+
+**Chaîne batch complète** : dans Airflow (http://localhost:8080), activer le DAG
+`modelwatch_batch` (interrupteur à gauche de son nom : les DAG sont en pause au départ, et un run
+déclenché en pause reste en attente), puis *Trigger DAG w/ config*. Au premier lancement, le registre MLflow est vide : cocher
+`run_training` (et `training_grid` = `smoke` pour un essai rapide). Le DAG enchaîne
+Bronze → Silver + GE → Gold → modèles → scoring → monitoring → cube → publication dans le schéma
+`serving` (vues masquées < 10 trajets, rôles). Ensuite, `modelwatch_publication` republie seul.
+
+**Dashboards** :
+
+```bash
+docker compose -f docker/compose.ops.yml exec -T superset python - < dashboards/superset/superset_setup.py
+```
+
+crée le dashboard Superset « ModelWatch — décisions » (http://localhost:8088). Grafana
+(http://localhost:3000) est configuré au démarrage : dashboard « ModelWatch — monitoring temps réel ».
+
+Mémoire : socle + services ops + un job Spark demandent plus de 8 Go. Le DAG n'utilise que
+Spark : pendant son exécution, arrêter la chaîne temps réel, Kafka, Kafka Connect et le PostgreSQL
+du socle (`docker compose -f docker/compose.core.yml stop replay bronze-stream silver-stream connect
+kafka postgres`). Sous Windows, ne pas donner à Docker plus de ~10 Go sur une machine de 16 Go :
+si Windows manque lui-même de mémoire, il fige la machine virtuelle de Docker et Spark perd ses
+exécuteurs.
+
 ### En cas de problème
 
 - **Job Spark bloqué, exécuteurs « disassociated » ou « heartbeat timed out »** : mémoire
