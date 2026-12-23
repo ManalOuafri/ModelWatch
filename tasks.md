@@ -246,7 +246,7 @@ Quand tu commences ou finis une tâche :
 | T0.5 | `docker/compose.core.yml` : Postgres, Kafka, Kafka Connect + Debezium, Spark + Delta | M | 07/12 | 08/12 | D-01 | ✅ |
 | T0.6 | Exploration des données 2024 + choix des features (D-05) | H | 07/12 | 08/12 | Parquet bruts | ✅ |
 | T0.7 | `docker/compose.ops.yml` : Airflow, MLflow, Superset, Grafana | S | 07/12 | 08/12 | D-01 | ✅ |
-| T0.8 | Générateur de tables de test `gold.*` à partir du contrat | S | 07/12 | 08/12 | contrat | 🔄 |
+| T0.8 | Générateur de tables de test `gold.*` à partir du contrat | S | 07/12 | 08/12 | contrat | ✅ |
 | **Phase 1 — Chacune dans son bloc (07–09/12)** | | | | | | |
 | T1.1 | Module partagé `spark/common` (nettoyage, `duration_min`, `trip_id`, contrôle de schéma) | M | 07/12 | 08/12 | contrat | ✅ |
 | T1.2 | Échantillon `sample/silver_trips` (1 semaine d'oct. 2024) | M | 08/12 | 08/12 | T1.1 (son bloc) | ✅ |
@@ -270,7 +270,7 @@ Quand tu commences ou finis une tâche :
 | T2.8 | Dashboard Superset (4 KPI → décisions) | S | 09/12 | 11/12 | tables de test → réel | ✅ |
 | T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | 🔄 |
 | T2.10 | Sécurité : rôles Postgres/Superset/Grafana, `.env`, sel | S | 09/12 | 10/12 | son bloc | ✅ |
-| T2.11 | DAG complet sur les vrais scripts, run vert | S | 10/12 | 11/12 | scripts disponibles | 🔄 |
+| T2.11 | DAG complet sur les vrais scripts, run vert | S | 10/12 | 11/12 | scripts disponibles | ✅ |
 | **Phase 3 — Intégration (11/12)** | | | | | | |
 | T3.1 | Test bout en bout depuis un clone propre (R4) | M | 11/12 | 11/12 | tout | ✅ |
 | T3.2 | Catalogue complet + lignage + `governance/rgpd.md` | S | 11/12 | 11/12 | son bloc | ✅ |
@@ -336,10 +336,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** les quatre interfaces s'ouvrent, et leurs URL sont notées dans le README (mots de passe dans `.env`).
 - **Trace :** 2026-12-07 · Salma · 🔄 · branche `salma/T0.7-compose-ops` · projet compose `modelwatch-ops`, réseau `modelwatch` : `ops-postgres` (16.16, propre au compose, bases `airflow`, `mlflow`, `superset` créées au 1er démarrage par `docker/ops/postgres/init-databases.sh`, + `modelwatch`), `mlflow` (2.22.4 + psycopg2, runs/registre dans PostgreSQL, artefacts sur le volume `mlartifacts` servis par `--serve-artifacts`), Airflow 2.11.2 (`airflow-init` puis `webserver` + `scheduler`, LocalExecutor, exemples désactivés, socket Docker monté pour `docker exec` dans `spark-master`, repo monté dans `/opt/modelwatch`), Superset 4.1.4 (+ psycopg2, `superset-init` puis `superset`, `docker/ops/superset/superset_config.py`), Grafana 12.4.16. Secrets uniquement dans `.env` : URL des bases construites par `docker/ops/db_url.py` (mot de passe encodé), `AIRFLOW_SECRET_KEY` ajouté à `.env.example`. Ports hôte : Airflow 8080, MLflow **5050** (5000 = AirPlay sur macOS), Superset 8088, Grafana 3000, PostgreSQL ops 5434. URL et comptes dans le README. `docker compose config` OK ; reste à vérifier : les 4 interfaces s'ouvrent. À savoir : pour H, `MLFLOW_TRACKING_URI=http://mlflow:5000` depuis les conteneurs Spark (les runs de `mlruns/` local ne sont pas repris automatiquement) ; ajout de `psycopg2-binary==2.9.10` dans les images MLflow et Superset (D-01) ; sous Linux, `AIRFLOW_UID` et `DOCKER_GID` (README).
 
-#### T0.8 — Tables de test — S — 🔄
+#### T0.8 — Tables de test — S — ✅
 - **Quoi :** `scripts/mock_gold.py` génère `gold.predictions`, `gold.monitoring_hourly` et `gold.model_versions` **à partir des schémas de `contracts.py`**, avec des valeurs réalistes (une hausse de MAE et de PSI après le 05/01/2025 pour tester les alertes).
 - **Fini quand :** les tables de test passent `check_schema`.
-- **Trace :** 2026-12-07 · Salma · 🔄 · branche `salma/T0.8-mock-gold` · `scripts/mock_gold.py` → `lakehouse/mock/gold_predictions`, `gold_monitoring_hourly`, `gold_model_versions` (jamais `lakehouse/gold/`). Colonnes et types pris dans `contracts.py`, chaque table relue puis `check_schema(..., check_nulls=True)`. Période 01/12/2024–28/02/2025, 20 zones (Manhattan + JFK, LaGuardia). `gold.monitoring_hourly` agrégée depuis les prédictions (comme `compute_monitoring.py`, + zone 0) ; PSI et `risk_score` simulés ; `alert` = MAE > 5,98 (seuil provisoire de H), `false` si MAE null. Versions : `duration_gbt-v1` production, `duration_gbt-v2` candidate (scorée à partir du 20/01/2025), `duration_rf-v1` retired, `degradation_lr-v1` production. Aléa = hachage de clés fixes : relancer donne exactement les mêmes tables (vérifié). Résultat : 1 045 462 prédictions, 65 482 lignes de monitoring, 4 versions ; zone 0 de v1 : MAE 4,49 / PSI 0,05 avant le 05/01, MAE 6,70 / PSI 0,35 après (1 223 h en alerte sur 1 320) ; v2 : MAE 4,27 ; 19 616 cases zone × heure à moins de 10 trajets (test du masquage T1.10) ; durées inconnues sur les 3 dernières heures (coverage < 1). Testé en Parquet (même code) ; reste à lancer en Delta dans le conteneur Spark. À savoir : volontairement, la MAE monte après le 05/01 pour tester les alertes, alors que H constate le contraire sur les vraies données (§10).
+- **Trace :** 2026-12-07 · Salma · 🔄 · branche `salma/T0.8-mock-gold` · `scripts/mock_gold.py` → `lakehouse/mock/gold_predictions`, `gold_monitoring_hourly`, `gold_model_versions` (jamais `lakehouse/gold/`). Colonnes et types pris dans `contracts.py`, chaque table relue puis `check_schema(..., check_nulls=True)`. Période 01/12/2024–28/02/2025, 20 zones (Manhattan + JFK, LaGuardia). `gold.monitoring_hourly` agrégée depuis les prédictions (comme `compute_monitoring.py`, + zone 0) ; PSI et `risk_score` simulés ; `alert` = MAE > 5,98 (seuil provisoire de H), `false` si MAE null. Versions : `duration_gbt-v1` production, `duration_gbt-v2` candidate (scorée à partir du 20/01/2025), `duration_rf-v1` retired, `degradation_lr-v1` production. Aléa = hachage de clés fixes : relancer donne exactement les mêmes tables (vérifié). Résultat : 1 045 462 prédictions, 65 482 lignes de monitoring, 4 versions ; zone 0 de v1 : MAE 4,49 / PSI 0,05 avant le 05/01, MAE 6,70 / PSI 0,35 après (1 223 h en alerte sur 1 320) ; v2 : MAE 4,27 ; 19 616 cases zone × heure à moins de 10 trajets (test du masquage T1.10) ; durées inconnues sur les 3 dernières heures (coverage < 1). Testé en Parquet (même code) ; reste à lancer en Delta dans le conteneur Spark. À savoir : volontairement, la MAE monte après le 05/01 pour tester les alertes, alors que H constate le contraire sur les vraies données (§10). 2026-12-23 · Salma · ✅ · `mock_gold.py` lancé en Delta dans le conteneur Spark : 3 tables écrites dans `lakehouse/mock/`, `check_schema` OK (1 045 462 prédictions, 65 482 lignes de monitoring, 4 versions).
 
 ### Phase 1 — Chacune dans son bloc
 
@@ -467,10 +467,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** le rôle `lecture` ne voit que les vues masquées de `serving` (vérifié et noté).
 - **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · rôles `mw_ingestion` / `mw_analyste` / `mw_lecture` créés par `publish_serving.py` (mots de passe `.env`) ; PUBLIC sans droits sur `modelwatch`, `public`, ni connexion à airflow/mlflow/superset ; vérification à chaque publication : `mw_lecture` lit les vues, aucune cellule < 10, refus sur `serving.monitoring_hourly` (testé sur PostgreSQL 16). Superset Gamma / Grafana Viewer documentés. Reste : vérification sur ops-postgres.
 
-#### T2.11 — DAG complet — S — 🔄
+#### T2.11 — DAG complet — S — ✅
 - **Quoi :** remplacer les `echo` par les vrais scripts au fur et à mesure qu'ils arrivent dans `main`. Checkpoint GE bloquant.
 - **Fini quand :** un run complet est vert, avec capture d'écran dans `docs/`.
-- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · même DAG que T1.9 : les vrais scripts de main sont appelés automatiquement, contrôle GE bloquant. Reste : run vert + capture dans `docs/`.
+- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · même DAG que T1.9 : les vrais scripts de main sont appelés automatiquement, contrôle GE bloquant. Reste : run vert + capture dans `docs/`. 2026-12-23 · Salma · ✅ · run complet de `modelwatch_batch` vert dans l'UI sur le poste de S le 21/12 (13 min 07 ; `run_training`, grille `smoke`, `source=sample`, `publish_source=gold` ; téléchargement sauté, données déjà présentes). Capture : `docs/rapport/figures/airflow_run_vert.jpg`. Run sur les données complètes : test de M du 22/12 (T3.1).
 
 ### Phase 3 — Intégration
 
@@ -707,3 +707,6 @@ Quand tu commences ou finis une tâche :
 - 2026-12-21 · Salma · T1.10 · ✅ · main · `modelwatch_publication` vert dans Airflow sur les tables Gold réelles, relancé après une première publication à la main ; 1er essai arrêté faute de mémoire (code 137) : arrêter Kafka, Connect et MLflow avant de publier avec 8 Go
 - 2026-12-21 · Salma · T2.8/T4.4 · 🔄/✅ · main · dashboard Superset recréé par `superset_setup.py` sur les données réelles, rendu vérifié ; captures Superset et Airflow dans les sections 6–7 ; lancement du script : `docker exec -i modelwatch-ops-superset-1 python - < dashboards/superset/superset_setup.py` ; **reste T2.11 : run complet de `modelwatch_batch` dans l'UI**
 - 2026-12-22 · Manal · T3.1 · ✅ · manal/T3.1-partie-S · R4 atteint : procédure du README (étapes 1–6) suivie dans un clone propre ; `modelwatch_batch` vert de bout en bout (grille `smoke`), `serving` publié, dashboard Superset créé, Grafana OK ; **S : ce run vaut test de T2.11, il reste ta capture dans `docs/`**
+- 2026-12-23 · Salma · T0.7/T1.9/T2.8 · ✅ · main · validées par le test de M du 22/12 (T3.1) : services ops démarrés depuis un clone propre, `modelwatch_batch` vert de bout en bout, dashboard Superset recréé sur une installation propre
+- 2026-12-23 · Salma · T0.8 · ✅ · main · `mock_gold.py` lancé en Delta dans le conteneur Spark, `check_schema` OK sur les 3 tables
+- 2026-12-23 · Salma · T2.11 · ✅ · main · run complet de `modelwatch_batch` vert dans l'UI (21/12, échantillon, grille `smoke`), capture dans `docs/rapport/figures/airflow_run_vert.jpg` ; reste T2.9 : voir les panneaux Grafana bouger pendant un rejeu
