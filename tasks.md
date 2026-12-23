@@ -268,7 +268,7 @@ Quand tu commences ou finis une tâche :
 | T2.6 | Modèle 2 (classification) + gestion du déséquilibre (D-03) | H | 10/12 | 11/12 | son bloc | ✅ |
 | T2.7 | Cube Spark SQL + 3–4 requêtes d'exemple | H | 11/12 | 11/12 | son bloc | ✅ |
 | T2.8 | Dashboard Superset (4 KPI → décisions) | S | 09/12 | 11/12 | tables de test → réel | ✅ |
-| T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | 🔄 |
+| T2.9 | Grafana temps réel (lag Kafka, débit, MAE glissante, alerte) | S | 09/12 | 11/12 | tables de test → réel | ✅ |
 | T2.10 | Sécurité : rôles Postgres/Superset/Grafana, `.env`, sel | S | 09/12 | 10/12 | son bloc | ✅ |
 | T2.11 | DAG complet sur les vrais scripts, run vert | S | 10/12 | 11/12 | scripts disponibles | ✅ |
 | **Phase 3 — Intégration (11/12)** | | | | | | |
@@ -457,10 +457,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** le dashboard s'importe sur une installation propre.
 - **Trace :** 2026-12-13 · Salma · 🔄 · procédure dans `dashboards/superset/README.md`. Puis dashboard « ModelWatch — décisions » créé par l'API REST (`dashboards/superset/superset_setup.py`, idempotent) sur le Mac de Salma : base `ModelWatch serving` en `mw_lecture`, 4 datasets, 8 graphiques (MAE par version, MAE v1 vs seuil, PSI, risque modèle 2, heures en alerte, MAE par zone, zones à examiner, versions), 4 filtres natifs (période, version, zone, arrondissement) ; export `dashboards/superset/modelwatch_dashboard.zip`. Données : tables de test chargées directement dans `serving` par `scripts/seed_serving_mock.sql` (même logique que T0.8, sans Spark). Vérifié : `mw_lecture` lit les vues (62 809 lignes) et est refusé sur `serving.monitoring_hourly`. À savoir : `compose.ops.yml` force `platform: linux/amd64` pour Superset (l'image arm64 d'apache/superset:4.1.4 plante sur Mac Apple Silicon : « exec format error »). Reste : contrôle visuel du rendu et import sur une installation propre.
 
-#### T2.9 — Grafana — S — 🔄
+#### T2.9 — Grafana — S — ✅
 - **Quoi :** monitoring temps réel : lag et débit Kafka (via le compose socle), trajets scorés par minute, MAE glissante, PSI, alerte au-dessus du seuil. Provisioning dans `dashboards/grafana/`.
 - **Fini quand :** les panneaux bougent pendant le rejeu et l'alerte se déclenche sur la semaine du 05/01/2025.
-- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · `dashboards/grafana/` : source PostgreSQL en `mw_lecture` (mot de passe depuis `.env`), dashboard « ModelWatch — monitoring temps réel » provisionné (11 panneaux : état d'alerte, heures en alerte, MAE horaire vs seuil, PSI, MAE glissante 60 min + biais glissant 24 h, débit, activité du scoring, risque modèle 2, chronologie des alertes, zones en alerte), rafraîchi toutes les 10 s ; volumes ajoutés dans `compose.ops.yml`. Requêtes testées sur PostgreSQL 16. Limite : lag Kafka non affiché (pas d'exporteur Prometheus). Reste : vérifier pendant le rejeu.
+- **Trace :** 2026-12-13 · Salma · 🔄 · commit 559182a · `dashboards/grafana/` : source PostgreSQL en `mw_lecture` (mot de passe depuis `.env`), dashboard « ModelWatch — monitoring temps réel » provisionné (11 panneaux : état d'alerte, heures en alerte, MAE horaire vs seuil, PSI, MAE glissante 60 min + biais glissant 24 h, débit, activité du scoring, risque modèle 2, chronologie des alertes, zones en alerte), rafraîchi toutes les 10 s ; volumes ajoutés dans `compose.ops.yml`. Requêtes testées sur PostgreSQL 16. Limite : lag Kafka non affiché (pas d'exporteur Prometheus). Reste : vérifier pendant le rejeu. 2026-12-23 · Salma · ✅ (avec limite) · validée sur les tables Gold réelles : alerte déclenchée sur la semaine du 05/01/2025, captures dans les sections 6–7. **Non testé : panneaux pendant un rejeu en direct** (rejeu + scoring + monitoring + publication trop lourds pour le poste de S) ; lag Kafka non affiché. M et H informées.
 
 #### T2.10 — Sécurité — S — ✅
 - **Quoi :** rôles PostgreSQL `ingestion` / `analyste` / `lecture`, rôles équivalents dans Superset et Grafana, `.env.example` à jour.
@@ -710,3 +710,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-23 · Salma · T0.7/T1.9/T2.8 · ✅ · main · validées par le test de M du 22/12 (T3.1) : services ops démarrés depuis un clone propre, `modelwatch_batch` vert de bout en bout, dashboard Superset recréé sur une installation propre
 - 2026-12-23 · Salma · T0.8 · ✅ · main · `mock_gold.py` lancé en Delta dans le conteneur Spark, `check_schema` OK sur les 3 tables
 - 2026-12-23 · Salma · T2.11 · ✅ · main · run complet de `modelwatch_batch` vert dans l'UI (21/12, échantillon, grille `smoke`), capture dans `docs/rapport/figures/airflow_run_vert.jpg` ; reste T2.9 : voir les panneaux Grafana bouger pendant un rejeu
+- 2026-12-23 · Salma · T2.9 · ✅ · main · Grafana validé sur les données réelles (alerte sur la semaine du 05/01/2025) ; limite : pas testé pendant un rejeu en direct, lag Kafka non affiché ; M et H informées
