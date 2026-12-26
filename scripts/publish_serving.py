@@ -10,10 +10,16 @@ Ce que fait le script, dans cet ordre (idempotent : relancer donne le même éta
        serving.predictions_minute  agrégat de gold.predictions par minute de départ × version
                                    (toutes zones : aucune ligne par trajet ne quitte le lakehouse)
        serving.scoring_activity    trajets scorés par minute de scoring (activité du pipeline)
+       serving.predictions_hourly  agrégat heure × version (MAE et biais, toutes zones)
+       serving.quality_daily       trajets valides (silver.trips) et rejetés (quarantaine) par jour × chemin
+       serving.quality_reasons     lignes en quarantaine par chemin × règle
+       serving.freshness           dernier trajet reçu et dernière ingestion par chemin
+       serving.quality_checks      derniers résultats Great Expectations (une ligne par expectation)
      Les tables sont vidées puis remplies (TRUNCATE + INSERT) : les vues restent en place ;
   3. (re)crée les vues des dashboards, qui masquent les cellules de moins de 10 trajets (RGPD) :
        serving.v_monitoring_zone, v_kpi_hourly, v_kpi_daily, v_alerts, v_predictions_minute,
-       v_scoring_activity, v_model_versions ;
+       v_scoring_activity, v_model_versions, v_predictions_hourly, v_quality_daily, v_quality_reasons,
+       v_freshness, v_quality_checks ;
   4. crée les rôles (T2.10) et leurs droits, puis vérifie que le rôle lecture ne voit que les vues :
        mw_ingestion  écriture dans serving (jobs de publication)
        mw_analyste   lecture de serving (tables + vues)
@@ -34,6 +40,8 @@ Code de sortie ≠ 0 en cas d'erreur (règle du §2.4).
 from __future__ import annotations
 
 import argparse
+import glob
+import json
 import os
 import sys
 
@@ -114,6 +122,79 @@ def to_wall_clock(df: DataFrame) -> DataFrame:
         if isinstance(f.dataType, TimestampType):
             df = df.withColumn(f.name, F.col(f.name).cast("timestamp_ntz"))
     return df
+
+
+# ----------------------------------------------------------------------------- qualité des données
+def quality_tables(spark: SparkSession) -> tuple[DataFrame, DataFrame, DataFrame]:
+    """silver.trips + quarantaine -> (quality_daily, quality_reasons, freshness). Tables vides si absentes."""
+    silver_path = table_path("silver.trips")
+    quar_path = f"{lakehouse_root()}/silver/quarantine"
+    empty_daily = spark.createDataFrame([], "day date, source string, n_valid long, n_rejected long")
+    empty_reasons = spark.createDataFrame([], "source string, reason string, n long")
+    empty_fresh = spark.createDataFrame([], "source string, last_pickup_ts timestamp, last_ingestion_ts timestamp, "
+                                            "n_trips long")
+    if not is_delta(silver_path):
+        print("[publish] silver.trips absente : tables qualité vides")
+        return empty_daily, empty_reasons, empty_fresh
+    silver = spark.read.format("delta").load(silver_path)
+    valid = silver.groupBy(F.col("pickup_date").alias("day"), F.col("_source").alias("source")) \
+        .agg(F.count("*").alias("n_valid"))
+    fresh = silver.groupBy(F.col("_source").alias("source")).agg(
+        F.max("pickup_ts").alias("last_pickup_ts"), F.max("_ingestion_ts").alias("last_ingestion_ts"),
+        F.count("*").alias("n_trips"))
+    if is_delta(quar_path):
+        q = spark.read.format("delta").load(quar_path)
+        # Jour du trajet borné à la période du projet : les dates aberrantes (2008, 2026) restent dans
+        # quality_reasons mais ne créent pas de faux jours dans quality_daily.
+        rej = q.withColumn("day", F.to_date("pickup_ts")) \
+            .filter(F.col("day").between(F.lit("2024-10-01"), F.lit("2025-02-28"))) \
+            .groupBy("day", F.col("_source").alias("source")).agg(F.count("*").alias("n_rejected"))
+        reasons = q.groupBy(F.col("_source").alias("source"), F.col("_reject_reason").alias("reason")) \
+            .agg(F.count("*").alias("n"))
+    else:
+        print(f"[publish] quarantaine absente ({quar_path}) : taux de rejet non publiés")
+        rej = spark.createDataFrame([], "day date, source string, n_rejected long")
+        reasons = empty_reasons
+    daily = valid.join(rej, ["day", "source"], "full_outer").select(
+        "day", "source", F.coalesce("n_valid", F.lit(0)).cast("long").alias("n_valid"),
+        F.coalesce("n_rejected", F.lit(0)).cast("long").alias("n_rejected"))
+    return daily, reasons, fresh
+
+
+def quality_checks(spark: SparkSession) -> DataFrame:
+    """Derniers résultats Great Expectations (fichiers JSON du contexte GX, lakehouse/quality)."""
+    gx = f"{lakehouse_root()}/quality/gx"
+    # Un checkpoint par chemin (silver_batch, silver_stream) : son id relie chaque validation à son chemin.
+    names = {}
+    for f in glob.glob(f"{gx}/checkpoints/*.json"):
+        try:
+            c = json.load(open(f, encoding="utf-8"))
+            names[c.get("id")] = c.get("name") or os.path.splitext(os.path.basename(f))[0]
+        except Exception:
+            continue
+    rows, latest = [], {}
+    for f in glob.glob(f"{gx}/uncommitted/validations/**/*.json", recursive=True):
+        try:
+            doc = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            continue
+        meta = doc.get("meta", {})
+        run_time = (meta.get("run_id") or {}).get("run_time") or meta.get("validation_time") or ""
+        key = names.get(meta.get("checkpoint_id")) or doc.get("suite_name") or "?"
+        if key not in latest or run_time > latest[key][0]:
+            latest[key] = (run_time, doc)
+    for suite, (run_time, doc) in latest.items():
+        for r in doc.get("results", []):
+            cfg = r.get("expectation_config", {})
+            res = r.get("result", {})
+            rows.append((str(run_time)[:19].replace("T", " "), suite, (cfg.get("meta") or {}).get("regle", cfg.get("type")),
+                         cfg.get("description") or cfg.get("type"), bool(r.get("success")),
+                         int(res.get("unexpected_count") or 0), int(res.get("element_count") or 0)))
+    print(f"[publish] Great Expectations : {len(rows)} résultats ({len(latest)} validations)")
+    schema = ("checked_at string, suite string, rule string, description string, success boolean, "
+              "unexpected long, element_count long")
+    df = spark.createDataFrame(rows, schema)
+    return df.withColumn("checked_at", F.to_timestamp("checked_at"))
 
 
 # ----------------------------------------------------------------------------- PostgreSQL
@@ -213,6 +294,22 @@ def views_sql(min_trips: int) -> list[str]:
             SELECT * FROM serving.predictions_minute WHERE n_trips >= {k}""",
         """CREATE OR REPLACE VIEW serving.v_scoring_activity AS
             SELECT * FROM serving.scoring_activity""",
+        # MAE et biais par heure × version, toutes zones (Superset : le biais qui s'inverse).
+        f"""CREATE OR REPLACE VIEW serving.v_predictions_hourly AS
+            SELECT * FROM serving.predictions_hourly WHERE n_trips >= {k}""",
+        # Qualité : comptes par jour et par règle (aucune donnée personnelle, pas de masquage nécessaire).
+        """CREATE OR REPLACE VIEW serving.v_quality_daily AS
+            SELECT day, source, n_valid, n_rejected, n_valid + n_rejected AS n_received,
+                   n_rejected::double precision / NULLIF(n_valid + n_rejected, 0) AS reject_rate
+            FROM serving.quality_daily""",
+        """CREATE OR REPLACE VIEW serving.v_quality_reasons AS
+            SELECT source, reason, n, n::double precision / NULLIF(SUM(n) OVER (PARTITION BY source), 0) AS share
+            FROM serving.quality_reasons""",
+        """CREATE OR REPLACE VIEW serving.v_freshness AS
+            SELECT source, last_pickup_ts, last_ingestion_ts, n_trips FROM serving.freshness""",
+        """CREATE OR REPLACE VIEW serving.v_quality_checks AS
+            SELECT checked_at, suite, rule, description, success, unexpected, element_count
+            FROM serving.quality_checks""",
     ]
 
 
@@ -265,7 +362,8 @@ def setup_roles(pg: Pg) -> dict[str, str]:
             "REVOKE ALL ON ALL TABLES IN SCHEMA serving FROM mw_lecture",
         ] + [f"GRANT SELECT ON serving.{v} TO mw_lecture" for v in (
             "v_model_versions", "v_monitoring_zone", "v_kpi_hourly", "v_kpi_daily",
-            "v_alerts", "v_predictions_minute", "v_scoring_activity")]
+            "v_alerts", "v_predictions_minute", "v_scoring_activity", "v_predictions_hourly",
+            "v_quality_daily", "v_quality_reasons", "v_freshness", "v_quality_checks")]
     pg.execute(grants)
     print(f"[publish] rôles et droits appliqués : {', '.join(created) or 'aucun'}")
     return created
@@ -342,13 +440,29 @@ def main(argv: list[str] | None = None) -> int:
         activity = predictions.groupBy(
             F.date_trunc("minute", F.col("scored_ts")).alias("scored_minute"), "model_version"
         ).agg(F.count("*").alias("n_scored"))
+        pred_hour = predictions.groupBy(F.date_trunc("hour", F.col("pickup_ts")).alias("hour_start"),
+                                        "model_version").agg(
+            F.count("*").alias("n_trips"),
+            F.count("actual_min").alias("n_with_actual"),
+            F.avg("abs_error_min").alias("mae"),
+            F.avg(F.col("predicted_min") - F.col("actual_min")).alias("bias"),
+        )
     else:  # tables vides au bon format : les vues et Grafana restent valides
         pred_min = spark.createDataFrame(
             [], "minute_start timestamp, model_version string, n_trips long, n_with_actual long, "
                 "mae double, bias double, predicted_avg double, actual_avg double")
         activity = spark.createDataFrame([], "scored_minute timestamp, model_version string, n_scored long")
+        pred_hour = spark.createDataFrame(
+            [], "hour_start timestamp, model_version string, n_trips long, n_with_actual long, mae double, bias double")
     pg.write(pred_min, "serving.predictions_minute")
     pg.write(activity, "serving.scoring_activity")
+    pg.write(pred_hour, "serving.predictions_hourly")
+
+    daily, reasons, fresh = quality_tables(spark)
+    pg.write(daily, "serving.quality_daily")
+    pg.write(reasons, "serving.quality_reasons")
+    pg.write(fresh, "serving.freshness")
+    pg.write(quality_checks(spark), "serving.quality_checks")
 
     pg.execute(views_sql(args.min_trips))
     print(f"[publish] vues serving.v_* recréées (masquage < {args.min_trips} trajets)")

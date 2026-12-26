@@ -1,6 +1,6 @@
 {
   "uid": "modelwatch-realtime",
-  "title": "ModelWatch — monitoring temps réel",
+  "title": "ModelWatch — tour de contrôle (temps réel)",
   "tags": [
     "modelwatch"
   ],
@@ -8,11 +8,23 @@
   "editable": true,
   "refresh": "10s",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
+  "graphTooltip": 1,
+  "style": "dark",
+  "liveNow": false,
+  "fiscalYearStartMonth": 0,
   "description": "Heures en heure locale de New York (stockées sans fuseau, affichées telles quelles : fuseau du dashboard = UTC).",
   "time": {
     "from": "2024-12-28T00:00:00.000Z",
     "to": "2025-01-20T00:00:00.000Z"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "10s",
+      "30s",
+      "1m",
+      "5m"
+    ]
   },
   "templating": {
     "list": [
@@ -36,22 +48,80 @@
       }
     ]
   },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "name": "Repères",
+        "enable": true,
+        "iconColor": "#FFC629",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "modelwatch-serving"
+        },
+        "target": {
+          "rawQuery": true,
+          "format": "table",
+          "editorMode": "code",
+          "refId": "Anno",
+          "rawSql": "SELECT * FROM (VALUES (TIMESTAMP '2025-01-05 00:00', 'Péage de congestion de Manhattan'), (TIMESTAMP '2025-02-10 00:00', 'v2 notée en parallèle de v1')) AS e(time, text) WHERE $__timeFilter(time)"
+        }
+      }
+    ]
+  },
   "panels": [
     {
-      "id": 1,
-      "title": "État d'alerte (dernière heure de la période)",
-      "type": "stat",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "modelwatch-serving"
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "options": {
+        "mode": "html",
+        "content": "\n<div style=\"display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;padding:6px 4px 0\">\n  <div>\n    <div style=\"font:600 11px/1 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;color:#FFC629\">\n      <span style=\"display:inline-block;width:9px;height:9px;background:#FFC629;border-radius:2px;margin-right:9px\"></span>ModelWatch · tour de contrôle</div>\n    <div style=\"font:500 28px/1.15 'Space Grotesk','Inter',sans-serif;letter-spacing:-.02em;color:#fff;margin-top:10px\">\n      Le modèle de durée, heure par heure</div>\n    <div style=\"font:400 13.5px/1.5 'Inter',sans-serif;color:#9AA1AE;margin-top:6px;max-width:760px\">\n      Chaque heure, l'erreur du modèle sur les trajets terminés est comparée à son seuil. Vert : tout va bien. Ambre : à surveiller. Rouge : une décision s'impose.</div>\n  </div>\n  <div style=\"display:flex;gap:18px;font:500 12px/1 'Inter',sans-serif;color:#9AA1AE;padding-bottom:4px\">\n    <span><i style=\"display:inline-block;width:14px;height:3px;background:#8A8FFF;vertical-align:middle;margin-right:6px\"></i>v1</span>\n    <span><i style=\"display:inline-block;width:14px;height:3px;background:#2DD4BF;vertical-align:middle;margin-right:6px\"></i>v2</span>\n    <span><i style=\"display:inline-block;width:14px;border-top:2px dashed #F2545B;vertical-align:middle;margin-right:6px\"></i>seuil</span>\n    <span><i style=\"display:inline-block;width:9px;height:9px;border-radius:50%;background:#3CCB7F;margin-right:5px\"></i>OK</span>\n    <span><i style=\"display:inline-block;width:9px;height:9px;border-radius:50%;background:#F5B841;margin-right:5px\"></i>surveiller</span>\n    <span><i style=\"display:inline-block;width:9px;height:9px;border-radius:50%;background:#F2545B;margin-right:5px\"></i>alerte</span>\n  </div>\n</div>",
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false
+        }
       },
+      "id": 1,
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
-        "h": 5
+        "w": 24,
+        "h": 4
       },
-      "description": "D-06 : MAE > MAE de test × 1,3 (≥ 30 durées connues) ou |biais 24 h| > 2 min.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "id": 2,
+      "type": "row",
+      "title": "①  Maintenant — dernière heure de la période",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "État",
+      "description": "Règle D-06 sur la dernière heure. « erreur » : MAE > seuil (≥ 30 trajets). « biais » : |biais 24 h| > 2 min, le modèle se trompe toujours dans le même sens.",
       "targets": [
         {
           "refId": "A",
@@ -60,24 +130,29 @@
             "uid": "modelwatch-serving"
           },
           "editorMode": "code",
-          "format": "time_series",
+          "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT window_start AS time, alert_int AS \"Alerte\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY 1 DESC LIMIT 1"
+          "rawSql": "SELECT window_start AS time, CASE WHEN alert_int = 0 THEN 'STABLE' WHEN mae > mae_threshold THEN 'ALERTE · erreur' ELSE 'ALERTE · biais' END AS \"État\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY 1 DESC LIMIT 1"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "none",
           "mappings": [
             {
               "type": "value",
               "options": {
-                "0": {
-                  "text": "OK",
-                  "color": "green"
+                "STABLE": {
+                  "color": "#3CCB7F",
+                  "index": 0
                 },
-                "1": {
-                  "text": "ALERTE",
-                  "color": "red"
+                "ALERTE · erreur": {
+                  "color": "#F2545B",
+                  "index": 1
+                },
+                "ALERTE · biais": {
+                  "color": "#F2545B",
+                  "index": 2
                 }
               }
             }
@@ -86,11 +161,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#3CCB7F",
                 "value": null
               },
               {
-                "color": "red",
+                "color": "#F2545B",
                 "value": 1
               }
             ]
@@ -102,166 +177,589 @@
         "overrides": []
       },
       "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(?!time$).*$/",
+          "values": false
+        },
         "colorMode": "background",
         "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value"
-      }
-    },
-    {
-      "id": 2,
-      "title": "Heures en alerte sur la période",
-      "type": "stat",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "modelwatch-serving"
-      },
-      "gridPos": {
-        "x": 6,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "description": "",
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "modelwatch-serving"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT now() AS time, SUM(alert_int) AS \"Heures en alerte\", COUNT(*) AS \"Heures\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}'"
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "orientation": "auto",
+        "text": {
+          "valueSize": 20,
+          "titleSize": 13
         }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
       },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      }
-    },
-    {
       "id": 3,
-      "title": "Trajets scorés (dernière heure de scoring)",
-      "type": "stat",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "modelwatch-serving"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "description": "Activité du scoring (horloge réelle, indépendante de la période affichée).",
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "modelwatch-serving"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT now() AS time, COALESCE(SUM(n_scored),0) AS \"Trajets scorés\" FROM serving.v_scoring_activity WHERE scored_minute > (SELECT MAX(scored_minute) FROM serving.v_scoring_activity) - INTERVAL '60 minutes'"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 4,
-      "title": "Dernier scoring",
-      "type": "stat",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "modelwatch-serving"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "description": "",
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "modelwatch-serving"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT now() AS time, TO_CHAR(MAX(scored_minute),'DD/MM HH24:MI') AS \"Dernier lot\" FROM serving.v_scoring_activity"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "/.*/",
-          "values": false
-        },
-        "textMode": "value"
-      }
-    },
-    {
-      "id": 5,
-      "title": "MAE horaire (toutes zones) vs seuil métier",
-      "type": "timeseries",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "modelwatch-serving"
-      },
       "gridPos": {
         "x": 0,
         "y": 5,
-        "w": 12,
-        "h": 8
+        "w": 3,
+        "h": 6
       },
-      "description": "KPI → décision : erreur au-delà du seuil = suspendre / examiner le modèle.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "gauge",
+      "title": "Erreur/seuil",
+      "description": "MAE de la dernière heure en % du seuil métier (MAE de test × 1,3). Au-delà de 100 % : heure en alerte.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT window_start AS time, 100 * mae / NULLIF(mae_threshold, 0) AS \"Erreur / seuil\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' AND mae IS NOT NULL ORDER BY 1 DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 150,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#3CCB7F",
+                "value": null
+              },
+              {
+                "color": "#F5B841",
+                "value": 80
+              },
+              {
+                "color": "#F2545B",
+                "value": 100
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "minVizWidth": 75,
+        "minVizHeight": 75,
+        "sizing": "auto",
+        "text": {
+          "valueSize": 30
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 3,
+        "y": 5,
+        "w": 3,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Biais 24 h",
+      "description": "Prédit − réel, moyenne des 24 dernières heures. > 0 : le modèle surestime la durée ; < 0 : il la sous-estime. Au-delà de ±2 min, l'heure passe en alerte même si la MAE reste sous le seuil.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH m AS (SELECT MAX(minute_start) AS t FROM serving.v_predictions_minute WHERE $__timeFilter(minute_start) AND model_version = '${version}') SELECT m.t AS time, SUM(p.bias * p.n_with_actual) / NULLIF(SUM(CASE WHEN p.bias IS NOT NULL THEN p.n_with_actual END), 0) AS \"Biais 24 h\" FROM serving.v_predictions_minute p, m WHERE p.minute_start > m.t - INTERVAL '24 hours' AND p.minute_start <= m.t AND p.model_version = '${version}' GROUP BY m.t"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#F2545B",
+                "value": null
+              },
+              {
+                "color": "#F5B841",
+                "value": -2
+              },
+              {
+                "color": "#3CCB7F",
+                "value": -1
+              },
+              {
+                "color": "#F5B841",
+                "value": 1
+              },
+              {
+                "color": "#F2545B",
+                "value": 2
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(?!time$).*$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "orientation": "auto",
+        "text": {
+          "valueSize": 30,
+          "titleSize": 13
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 3,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "gauge",
+      "title": "Risque h+1",
+      "description": "Probabilité (modèle 2) que la MAE dépasse le seuil l'heure suivante. Au-delà de 70 % : planifier un réentraînement.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT window_start AS time, risk_score AS \"Risque\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' AND risk_score IS NOT NULL ORDER BY 1 DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#3CCB7F",
+                "value": null
+              },
+              {
+                "color": "#F5B841",
+                "value": 0.5
+              },
+              {
+                "color": "#F2545B",
+                "value": 0.7
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "minVizWidth": 75,
+        "minVizHeight": 75,
+        "sizing": "auto",
+        "text": {
+          "valueSize": 30
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 9,
+        "y": 5,
+        "w": 3,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Dérive PSI",
+      "description": "Dérive des durées de trajet : écart (PSI) entre les durées observées et celles de l'entraînement. < 0,10 stable · 0,10–0,25 à surveiller · > 0,25 dérive forte.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT window_start AS time, psi AS \"PSI\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#3CCB7F",
+                "value": null
+              },
+              {
+                "color": "#F5B841",
+                "value": 0.1
+              },
+              {
+                "color": "#F2545B",
+                "value": 0.25
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(?!time$).*$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "orientation": "auto",
+        "text": {
+          "valueSize": 30,
+          "titleSize": 13
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 3,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "En alerte",
+      "description": "Part des heures de la période en alerte (règle D-06 : MAE > seuil ou |biais 24 h| > 2 min).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT now() AS time, 1.0 * SUM(alert_int) / NULLIF(COUNT(*), 0) AS \"Heures en alerte\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#3CCB7F",
+                "value": null
+              },
+              {
+                "color": "#F5B841",
+                "value": 0.1
+              },
+              {
+                "color": "#F2545B",
+                "value": 0.3
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(?!time$).*$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "orientation": "auto",
+        "text": {
+          "valueSize": 30,
+          "titleSize": 13
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 15,
+        "y": 5,
+        "w": 3,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Fraîcheur",
+      "description": "Dernier trajet reçu : heure de départ du trajet le plus récent arrivé en Silver par le temps réel (CDC Debezium → Kafka). Si elle n'avance plus pendant la démo, la chaîne d'ingestion est arrêtée.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT TO_CHAR(last_pickup_ts, 'DD/MM HH24:MI') AS \"Dernier trajet\" FROM serving.v_freshness WHERE source = 'stream'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#E6E8EC",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#E6E8EC"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(?!time$).*$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "orientation": "auto",
+        "text": {
+          "valueSize": 22,
+          "titleSize": 13
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 3,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Quarantaine",
+      "description": "Rejetés en quarantaine : part des trajets temps réel écartés par les 10 règles qualité (montant négatif, durée hors 1–180 min…) sur la période. Habituel : environ 3 %. Au-delà de 5 % : à surveiller ; de 10 % : les chiffres du modèle deviennent douteux.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT MAX(day)::timestamp AS time, 1.0 * SUM(n_rejected) / NULLIF(SUM(n_received), 0) AS \"Rejet\" FROM serving.v_quality_daily WHERE source = 'stream' AND $__timeFilter(day)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#3CCB7F",
+                "value": null
+              },
+              {
+                "color": "#F5B841",
+                "value": 0.05
+              },
+              {
+                "color": "#F2545B",
+                "value": 0.1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(?!time$).*$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "orientation": "auto",
+        "text": {
+          "valueSize": 30,
+          "titleSize": 13
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 21,
+        "y": 5,
+        "w": 3,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "②  Santé du modèle — faut-il suspendre ?",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Erreur moyenne (MAE) par heure, comparée au seuil",
+      "description": "Toutes zones. Au-dessus de la ligne rouge pointillée (MAE de test × 1,3), l'heure peut passer en alerte.",
       "targets": [
         {
           "refId": "A",
@@ -272,29 +770,97 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT window_start AS time, mae AS \"MAE (min)\", mae_threshold AS \"Seuil (MAE test × 1,3)\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY 1"
+          "rawSql": "SELECT window_start AS time, mae AS \"MAE · ${version}\", mae_threshold AS \"Seuil\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT minute_start AS time, SUM(COALESCE(mae,0)*n_with_actual) OVER w / NULLIF(SUM(CASE WHEN mae IS NOT NULL THEN n_with_actual ELSE 0 END) OVER w, 0) AS \"Glissante 60 min\" FROM serving.v_predictions_minute WHERE $__timeFilter(minute_start) AND model_version = '${version}' WINDOW w AS (ORDER BY minute_start RANGE BETWEEN INTERVAL '59 minutes' PRECEDING AND CURRENT ROW) ORDER BY 1"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "m",
           "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
             "lineWidth": 2,
-            "spanNulls": true
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": 3600000,
+            "axisBorderShow": false,
+            "axisColorMode": "text",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "barAlignment": 0,
+            "barWidthFactor": 0.8,
+            "axisSoftMin": 0
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#E6E8EC"
           }
         },
         "overrides": [
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "Seuil.*"
+              "options": ".*duration_gbt-v1.*"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "red"
+                  "fixedColor": "#8A8FFF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*duration_gbt-v2.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2DD4BF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Seuil"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2545B"
                 }
               },
               {
@@ -302,32 +868,186 @@
                 "value": {
                   "fill": "dash",
                   "dash": [
-                    10,
-                    10
+                    8,
+                    6
                   ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Glissante 60 min"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5B6070"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Biais glissant sur 24 h (prédit − réel)",
+      "description": "Au-dessus de 0 : le modèle surestime la durée ; en dessous : il sous-estime. Hors de la bande ±2 min : alerte.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "modelwatch-serving"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT minute_start AS time, SUM(COALESCE(bias,0)*n_with_actual) OVER w24 / NULLIF(SUM(CASE WHEN bias IS NOT NULL THEN n_with_actual ELSE 0 END) OVER w24, 0) AS \"Biais 24 h\" FROM serving.v_predictions_minute WHERE $__timeFilter(minute_start) AND model_version = '${version}' WINDOW w24 AS (ORDER BY minute_start RANGE BETWEEN INTERVAL '1439 minutes' PRECEDING AND CURRENT ROW) ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "showPoints": "never",
+            "spanNulls": 3600000,
+            "axisBorderShow": false,
+            "axisColorMode": "text",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "line+area"
+            },
+            "barAlignment": 0,
+            "barWidthFactor": 0.8
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "rgba(242,84,91,.16)",
+                "value": null
+              },
+              {
+                "color": "rgba(60,203,127,.10)",
+                "value": -2
+              },
+              {
+                "color": "rgba(242,84,91,.16)",
+                "value": 2
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#E6E8EC"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Biais 24 h"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FFC629"
                 }
               }
             ]
           }
         ]
       },
-      "options": {}
-    },
-    {
-      "id": 6,
-      "title": "Dérive des données : PSI horaire (toutes zones)",
-      "type": "timeseries",
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 13,
+      "gridPos": {
+        "x": 16,
+        "y": 12,
+        "w": 8,
+        "h": 9
+      },
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "modelwatch-serving"
-      },
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "③  Dérive des données — faut-il examiner ?",
+      "collapsed": false,
+      "panels": [],
       "gridPos": {
-        "x": 12,
-        "y": 5,
-        "w": 12,
-        "h": 8
-      },
-      "description": "PSI de la durée réelle vs référence 2024. 0,1 = dérive modérée, 0,25 = forte.",
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Dérive des durées : PSI horaire (toutes zones)",
+      "description": "Bandes : vert < 0,10 (stable), ambre 0,10–0,25 (à surveiller), rouge > 0,25 (dérive forte).",
       "targets": [
         {
           "refId": "A",
@@ -343,106 +1063,91 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "none",
           "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
             "lineWidth": 2,
-            "spanNulls": true,
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "showPoints": "never",
+            "spanNulls": 3600000,
+            "axisBorderShow": false,
+            "axisColorMode": "text",
+            "axisPlacement": "auto",
             "thresholdsStyle": {
-              "mode": "line+area"
-            }
+              "mode": "area"
+            },
+            "barAlignment": 0,
+            "barWidthFactor": 0.8
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "rgba(60,203,127,.10)",
                 "value": null
               },
               {
-                "color": "orange",
+                "color": "rgba(245,184,65,.14)",
                 "value": 0.1
               },
               {
-                "color": "red",
+                "color": "rgba(242,84,91,.16)",
                 "value": 0.25
               }
             ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#E6E8EC"
           }
         },
-        "overrides": []
-      },
-      "options": {}
-    },
-    {
-      "id": 7,
-      "title": "MAE glissante 60 min et biais glissant 24 h",
-      "type": "timeseries",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "modelwatch-serving"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 13,
-        "w": 12,
-        "h": 8
-      },
-      "description": "Biais au-delà de ±2 min = alerte D-06 (le péage du 05/01/2025 fait surestimer les durées).",
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "modelwatch-serving"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT minute_start AS time,\n  SUM(COALESCE(mae,0)*n_with_actual) OVER w / NULLIF(SUM(CASE WHEN mae IS NOT NULL THEN n_with_actual ELSE 0 END) OVER w,0) AS \"MAE glissante 60 min\",\n  SUM(COALESCE(bias,0)*n_with_actual) OVER w24 / NULLIF(SUM(CASE WHEN bias IS NOT NULL THEN n_with_actual ELSE 0 END) OVER w24,0) AS \"Biais glissant 24 h (prédit − réel)\"\nFROM serving.v_predictions_minute WHERE $__timeFilter(minute_start) AND model_version = '${version}'\nWINDOW w AS (ORDER BY minute_start RANGE BETWEEN INTERVAL '60 minutes' PRECEDING AND CURRENT ROW),\n       w24 AS (ORDER BY minute_start RANGE BETWEEN INTERVAL '24 hours' PRECEDING AND CURRENT ROW)\nORDER BY 1"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "m",
-          "custom": {
-            "lineWidth": 1,
-            "spanNulls": true,
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PSI"
+            },
+            "properties": [
               {
-                "color": "transparent",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 2
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E6E8EC"
+                }
               }
             ]
           }
-        },
-        "overrides": []
+        ]
       },
-      "options": {}
-    },
-    {
-      "id": 8,
-      "title": "Débit : trajets par minute (heure de départ)",
-      "type": "timeseries",
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 15,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 16,
+        "h": 8
+      },
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "modelwatch-serving"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 13,
-        "w": 12,
-        "h": 8
-      },
-      "description": "Minutes à moins de 10 trajets masquées (RGPD).",
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Débit : trajets par minute",
+      "description": "Trajets notés par minute de départ. En janvier–février, le flux temps réel ne contient que 15 % des trajets (échantillon du rejeu).",
       "targets": [
         {
           "refId": "A",
@@ -458,31 +1163,96 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "custom": {
-            "drawStyle": "bars",
-            "fillOpacity": 60,
-            "lineWidth": 1
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 35,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": 3600000,
+            "axisBorderShow": false,
+            "axisColorMode": "text",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "barAlignment": 0,
+            "barWidthFactor": 0.8
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#E6E8EC"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Trajets / min"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E97A8"
+                }
+              }
+            ]
+          }
+        ]
       },
-      "options": {}
-    },
-    {
-      "id": 9,
-      "title": "Risque de dégradation (modèle 2)",
-      "type": "timeseries",
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 16,
+      "gridPos": {
+        "x": 16,
+        "y": 22,
+        "w": 8,
+        "h": 8
+      },
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "modelwatch-serving"
-      },
+      }
+    },
+    {
+      "id": 17,
+      "type": "row",
+      "title": "④  Anticiper — faut-il réentraîner ?",
+      "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 21,
-        "w": 12,
-        "h": 7
-      },
-      "description": "Score de degradation_lr, seuil de décision 0,7 → planifier un réentraînement.",
+        "y": 30,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Risque de dégradation l'heure suivante (modèle 2)",
+      "description": "Probabilité que la MAE dépasse le seuil l'heure suivante. Ligne rouge : 70 %, seuil de réentraînement.",
       "targets": [
         {
           "refId": "A",
@@ -498,47 +1268,94 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "min": 0,
-          "max": 1,
+          "unit": "percentunit",
           "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
             "lineWidth": 2,
+            "fillOpacity": 25,
+            "gradientMode": "scheme",
+            "showPoints": "never",
+            "spanNulls": 3600000,
+            "axisBorderShow": false,
+            "axisColorMode": "text",
+            "axisPlacement": "auto",
             "thresholdsStyle": {
-              "mode": "line+area"
-            }
+              "mode": "dashed"
+            },
+            "barAlignment": 0,
+            "barWidthFactor": 0.8
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "transparent",
                 "value": null
               },
               {
-                "color": "red",
+                "color": "rgba(242,84,91,.9)",
                 "value": 0.7
               }
             ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#E6E8EC"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Risque"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-GrYlRd"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              }
+            ]
+          }
+        ]
       },
-      "options": {}
-    },
-    {
-      "id": 10,
-      "title": "Alerte heure par heure",
-      "type": "state-timeline",
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 18,
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "modelwatch-serving"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 21,
-        "w": 12,
-        "h": 7
-      },
-      "description": "",
+      }
+    },
+    {
+      "type": "state-timeline",
+      "title": "Alerte heure par heure",
+      "description": "Chaque bande est une heure. Rouge : l'heure est en alerte (règle D-06).",
       "targets": [
         {
           "refId": "A",
@@ -549,26 +1366,11 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT window_start AS time, alert_int AS \"Alerte\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY 1"
+          "rawSql": "SELECT window_start AS time, alert_int AS \"${version}\" FROM serving.v_kpi_hourly WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY 1"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "OK",
-                  "color": "green"
-                },
-                "1": {
-                  "text": "Alerte",
-                  "color": "red"
-                }
-              }
-            }
-          ],
           "color": {
             "mode": "thresholds"
           },
@@ -576,38 +1378,83 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#3CCB7F",
                 "value": null
               },
               {
-                "color": "red",
+                "color": "#F2545B",
                 "value": 1
               }
             ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "OK",
+                  "color": "#3CCB7F",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Alerte",
+                  "color": "#F2545B",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
           }
         },
         "overrides": []
       },
       "options": {
         "showValue": "never",
-        "mergeValues": true
-      }
-    },
-    {
-      "id": 11,
-      "title": "Zones en alerte (≥ 10 trajets)",
-      "type": "table",
+        "rowHeight": 0.8,
+        "mergeValues": true,
+        "alignValue": "left",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "id": 19,
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "modelwatch-serving"
-      },
+      }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "⑤  Où agir — zones en alerte",
+      "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 39,
         "w": 24,
-        "h": 8
-      },
-      "description": "",
+        "h": 1
+      }
+    },
+    {
+      "type": "table",
+      "title": "Zones en alerte (≥ 10 trajets), les plus récentes d'abord",
+      "description": "Erreur / seuil : 100 % = le seuil. Risque : probabilité de dégradation l'heure suivante (modèle 2).",
       "targets": [
         {
           "refId": "A",
@@ -618,14 +1465,242 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT window_start AS \"Heure\", zone AS \"Zone\", borough AS \"Arrondissement\", n_trips AS \"Trajets\", ROUND(mae::numeric,2) AS \"MAE\", ROUND(psi::numeric,3) AS \"PSI\", ROUND(risk_score::numeric,2) AS \"Risque\" FROM serving.v_alerts WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY window_start DESC LIMIT 200"
+          "rawSql": "SELECT window_start AS \"Heure\", zone AS \"Zone\", borough AS \"Arrondissement\", n_trips AS \"Trajets\", mae AS \"MAE\", 100 * mae / NULLIF(mae_threshold, 0) AS \"Erreur / seuil\", psi AS \"PSI\", risk_score AS \"Risque\" FROM serving.v_alerts WHERE $__timeFilter(window_start) AND model_version = '${version}' ORDER BY window_start DESC, mae DESC LIMIT 200"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
-        "overrides": []
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#E6E8EC",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Heure"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:DD/MM/YYYY HH:mm"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MAE"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Trajets"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Erreur / seuil"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 200
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#3CCB7F",
+                      "value": null
+                    },
+                    {
+                      "color": "#F5B841",
+                      "value": 80
+                    },
+                    {
+                      "color": "#F2545B",
+                      "value": 100
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PSI"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#3CCB7F",
+                      "value": null
+                    },
+                    {
+                      "color": "#F5B841",
+                      "value": 0.1
+                    },
+                    {
+                      "color": "#F2545B",
+                      "value": 0.25
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Risque"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#3CCB7F",
+                      "value": null
+                    },
+                    {
+                      "color": "#F5B841",
+                      "value": 0.5
+                    },
+                    {
+                      "color": "#F2545B",
+                      "value": 0.7
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "lcd",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          }
+        ]
       },
-      "options": {}
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ]
+        },
+        "sortBy": []
+      },
+      "id": 21,
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "modelwatch-serving"
+      }
     }
   ]
 }
