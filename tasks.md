@@ -277,7 +277,7 @@ Quand tu commences ou finis une tâche :
 | T3.3 | Seuil métier (D-06) + scénario de démo (semaine du 05/01/2025) | H | 11/12 | 12/12 | son bloc | ✅ |
 | **Phase 4 — Livrables (11–13/12)** | | | | | | |
 | T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | 🔄 |
-| T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ⬜ |
+| T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | 🔄 |
 | T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | ✅ |
 | T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ✅ |
 | T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
@@ -499,9 +499,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** schéma dans `docs/architecture/` (source + PNG), utilisé dans le rapport et les slides.
 - **Trace :** 13/12 · Manal · `manal/T4.1-architecture` · `docs/architecture/architecture.dot` (Graphviz) + `architecture.png` + `architecture.svg` + `README.md` (lecture du schéma, déploiement, régénération). 7 colonnes (sources → ingestion → Bronze → Silver + GE → Gold → modèles → restitution), chemin batch en bleu, temps réel en orange, pilotage (Airflow, MLflow) en pointillés ; fond des boîtes = compose core / compose ops / table Delta. Fait avant T2.1 pour le rendu demandé par la prof (compose + architecture). **Laissés vides pour S** (à compléter par elle sur le schéma) : base qui porte `serving` et outil de catalogue (D-04). 14/12 · `manal/T4.1-schema-final` · cases remplies avec les réponses de S (Journal du 13/12), vérifiées dans son code : `serving` = base `modelwatch` d'`ops-postgres` (`scripts/publish_serving.py`) ; catalogue = `governance/catalog.yml` + `catalog.html` générés depuis le contrat (`governance/build_catalog.py`) + `rgpd.md` ; README du schéma mis à jour ; PNG et SVG régénérés. Reste : intégration dans le rapport (T4.2) et les slides.
 
-#### T4.2 — Rapport : sections 1–3, 8 + assemblage — M — ⬜
+#### T4.2 — Rapport : sections 1–3, 8 + assemblage — M — 🔄
 - **Fini quand :** rapport complet de 15–20 pages, relu, exporté en PDF.
-- **Trace :**
+- **Trace :** 22/12 · Manal · `manal/T4.2-rapport` · **`docs/rapport/sections_1_3_8.md`** (brouillon, ~4 250 mots) : 1. problématique, utilisateur et KPI → décisions, données, organisation en blocs ; 2. architecture (schéma de T4.1, pourquoi Lambda plutôt que Kappa, limites de Lambda et nos réponses, contrat entre blocs, déploiement D-01/D-02/D-07) ; 3. ingestion batch et CDC, Silver (`to_silver`, 10 règles, quarantaine), GE bloquant, réconciliation Gold et idempotence, robustesse du flux, test depuis un clone propre ; 8. limites, perspectives, conclusion. Chiffres tirés des Traces T0.3–T3.1. Reste : relecture, assemblage avec les sections 4–5 et 6–7 (titres et numéros de figures à harmoniser), PDF.
+23/12 · Manal · `manal/T4.2-rapport` · **rapport en LaTeX** (`docs/rapport/latex/`, `pdflatex main.tex` deux fois, MiKTeX) : page de garde EMSI, résumé FR + abstract EN, sommaire, introduction, chapitres 1–8 (sections de H et S converties et resserrées, fond inchangé), conclusion, bibliographie (13 références) ; Times 12, titres bleu marine, figures et tableaux numérotés avec renvois ; **24 pages** au total (limite 25). Schéma d'architecture inclus en PDF vectoriel (`docs/architecture/architecture.pdf`, page à l'italienne). Écarts à faire valider : chap. 6, run vert du DAG (T3.1) à la place de « pas encore tourné d'un seul tenant » (S) ; capture `airflow_publication` retirée (place) ; phrase « célébrités » du cas NYC 2014 retirée (autre source que celle citée). Reste : relecture par H et S, PDF final.
 
 #### T4.3 — Rapport : sections 4–5 — H — ✅
 - **Fini quand :** sections remises à M avant R5.
@@ -592,14 +593,14 @@ Quand tu commences ou finis une tâche :
 
 | Section | Auteur | Pages | Statut |
 |---|---|---|---|
-| 1. Problématique et contexte métier | M | 1–2 | ⬜ |
-| 2. Architecture : schéma, choix Lambda, limites | M | 3 | ⬜ |
-| 3. Ingestion, médaillon, qualité (GE), réconciliation | M | 3 | ⬜ |
+| 1. Problématique et contexte métier | M | 1–2 | 🔄 `docs/rapport/sections_1_3_8.md` |
+| 2. Architecture : schéma, choix Lambda, limites | M | 3 | 🔄 `docs/rapport/sections_1_3_8.md` |
+| 3. Ingestion, médaillon, qualité (GE), réconciliation | M | 3 | 🔄 `docs/rapport/sections_1_3_8.md` |
 | 4. Analytics : cube Spark SQL | H | 2 | ⬜ |
 | 5. ML : features, modèles, résultats, MLflow | H | 3–4 | ⬜ |
 | 6. Orchestration et restitution (Airflow, Superset, Grafana) | S | 2 | ✅ `docs/rapport/sections_6_7.md` |
 | 7. Gouvernance, sécurité et RGPD | S | 2 | ✅ `docs/rapport/sections_6_7.md` |
-| 8. Limites et perspectives | M | 1 | ⬜ |
+| 8. Limites et perspectives | M | 1 | 🔄 `docs/rapport/sections_1_3_8.md` |
 
 ---
 
@@ -707,3 +708,5 @@ Quand tu commences ou finis une tâche :
 - 2026-12-21 · Salma · T1.10 · ✅ · main · `modelwatch_publication` vert dans Airflow sur les tables Gold réelles, relancé après une première publication à la main ; 1er essai arrêté faute de mémoire (code 137) : arrêter Kafka, Connect et MLflow avant de publier avec 8 Go
 - 2026-12-21 · Salma · T2.8/T4.4 · 🔄/✅ · main · dashboard Superset recréé par `superset_setup.py` sur les données réelles, rendu vérifié ; captures Superset et Airflow dans les sections 6–7 ; lancement du script : `docker exec -i modelwatch-ops-superset-1 python - < dashboards/superset/superset_setup.py` ; **reste T2.11 : run complet de `modelwatch_batch` dans l'UI**
 - 2026-12-22 · Manal · T3.1 · ✅ · manal/T3.1-partie-S · R4 atteint : procédure du README (étapes 1–6) suivie dans un clone propre ; `modelwatch_batch` vert de bout en bout (grille `smoke`), `serving` publié, dashboard Superset créé, Grafana OK ; **S : ce run vaut test de T2.11, il reste ta capture dans `docs/`**
+- 2026-12-22 · Manal · T4.2 · 🔄 · manal/T4.2-rapport · brouillon des sections 1–3 et 8 (`docs/rapport/sections_1_3_8.md`) ; reste relecture, assemblage et PDF
+- 2026-12-23 · Manal · T4.2 · 🔄 · manal/T4.2-rapport · rapport complet assemblé en LaTeX (`docs/rapport/latex/`), 24 pages ; **H et S : relire vos chapitres (4–5, 6–7), texte resserré** ; S : valider la mise à jour du §6.2 (DAG vert)

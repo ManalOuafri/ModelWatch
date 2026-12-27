@@ -1,0 +1,26 @@
+\chapter{Limites et perspectives}\label{ch:limites}
+
+\section{Limites}
+
+\paragraph{Échelle} Toute la plateforme tourne sur un poste de développement de 8 à 16~Go de mémoire, ce qui a imposé des compromis : le temps réel ne rejoue que 15~\% des trajets 2025, le modèle 1 est entraîné sur 20~\% des trajets d'entraînement, et la grille d'hyperparamètres la plus large demande plusieurs heures. Ces limites tiennent au matériel et non à l'architecture, qui fonctionnerait sur un cluster sans modification du code.
+
+\paragraph{Échantillon du flux} Avec 15~\% des trajets, les fenêtres zone × heure de 2025 sont plus petites qu'en 2024 : le PSI y est mécaniquement plus élevé et le score de risque du modèle 2 plus bas. Les comparaisons entre périodes portent donc sur des taux et des moyennes, jamais sur des volumes. Le modèle 2 a été entraîné sur un historique de moins de trois mois, qui ne contient qu'une seule dérive majeure.
+
+\paragraph{Architecture} Le module partagé supprime la duplication du nettoyage, mais pas celle de l'exploitation : deux chemins restent à surveiller, et le contrôle de qualité n'est bloquant qu'en batch.
+
+\paragraph{Données} Les horodatages TLC sont en heure locale sans fuseau : un trajet qui traverse le passage à l'heure d'hiver a une durée faussée d'une heure. De plus, un trajet n'est connu qu'à son arrivée ; en production, il faudrait aussi capter la prise en charge pour noter le trajet au moment où la prédiction est affichée.
+
+\paragraph{Monitoring} Le biais est moyenné sur 24~h : une dérive brutale met plusieurs heures à déclencher l'alerte. Une zone à faible trafic n'atteint presque jamais le volume minimal ; sa dérive n'est vue qu'à travers la ligne « toutes zones ». Le retard de consommation de Kafka n'est pas affiché dans Grafana.
+
+\paragraph{Gouvernance} La purge de Bronze à 90 jours est spécifiée mais pas encore planifiée, et le masquage par seuil ne protège pas contre les attaques par différence, qui comparent deux agrégats ne différant que d'un trajet.
+
+\section{Perspectives}
+
+\begin{itemize}
+\item \textbf{Fermer la boucle automatiquement} : déclencher un réentraînement quand le risque reste au-dessus du seuil plusieurs heures, la promotion restant une décision humaine.
+\item \textbf{Passer à l'échelle} : exécuter les mêmes jobs sur un cluster avec la totalité du flux, et entraîner le modèle 1 sur tout l'historique.
+\item \textbf{Fiabiliser le flux} : un registre de schémas entre Debezium et Spark, pour détecter un changement de la table source au lieu de casser Bronze ; un exporteur Prometheus pour suivre le retard de Kafka.
+\item \textbf{Qualité en continu} : afficher les résultats de Great Expectations sur le flux à côté de l'erreur du modèle.
+\item \textbf{Intégration continue} : lancer automatiquement les tests du module partagé et du contrat à chaque fusion.
+\item \textbf{Confidentialité} : remplacer le masquage par seuil par de la confidentialité différentielle sur les agrégats publiés.
+\end{itemize}

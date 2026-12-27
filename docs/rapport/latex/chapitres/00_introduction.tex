@@ -1,0 +1,11 @@
+\chapter*{Introduction générale}
+\addcontentsline{toc}{chapter}{Introduction générale}
+\markboth{Introduction générale}{}
+
+Les entreprises confient de plus en plus de décisions opérationnelles à des modèles de machine learning. Mettre un modèle en production n'est pourtant que le début de son cycle de vie : le monde change, les données suivent, et un modèle entraîné sur le passé finit par se tromper. Ce phénomène, la dérive des données, est bien documenté \cite{gama2014}. Sa difficulté pratique est qu'il est silencieux : le modèle continue de répondre, ses prédictions restent plausibles, et l'erreur n'apparaît qu'après coup.
+
+Ce projet, réalisé dans le cadre du module \emph{Processus décisionnel}, répond à la question suivante : \emph{comment donner au responsable d'un modèle en production les indicateurs qui lui permettent de décider, à temps, s'il faut garder, examiner, réentraîner ou suspendre ce modèle ?} Le cas d'étude est un modèle qui prédit la durée des trajets de taxi à New York, confronté à un changement réel : le péage de congestion de Manhattan, entré en vigueur le 5 janvier 2025 \cite{mta}.
+
+La réponse prend la forme d'une plateforme, \emph{ModelWatch}, qui couvre toute la chaîne décisionnelle : ingestion en batch et en flux, entrepôt de données en couches, contrôle de qualité, modèles de machine learning, analyse multidimensionnelle, orchestration, tableaux de bord et gouvernance des données. Elle tourne entièrement en local, sur Docker Compose.
+
+Le rapport suit le trajet de la donnée. Le chapitre~\ref{ch:contexte} présente le contexte métier et les données. Le chapitre~\ref{ch:architecture} justifie l'architecture, et le chapitre~\ref{ch:donnees} décrit l'ingestion, la qualité et la réconciliation. Les chapitres~\ref{ch:cube} et~\ref{ch:ml} portent sur le cube analytique et les modèles. Le chapitre~\ref{ch:orchestration} traite de l'orchestration et des tableaux de bord, et le chapitre~\ref{ch:gouvernance} de la gouvernance et du RGPD. Le chapitre~\ref{ch:limites} discute les limites et les perspectives.

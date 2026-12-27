@@ -1,0 +1,135 @@
+% Rapport du projet ModelWatch — Processus décisionnel, EMSI 2026–2027.
+% Compilation : pdflatex main.tex (deux fois, pour le sommaire et les renvois).
+\documentclass[12pt,a4paper]{report}
+
+% ---------- Langue, police, encodage ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english,french]{babel}
+\usepackage{newtxtext,newtxmath}   % Times (équivalent libre de Times New Roman)
+\usepackage{microtype}
+\addto\captionsfrench{\renewcommand{\tablename}{Tableau}\renewcommand{\figurename}{Figure}}
+\frenchsetup{CustomiseFigTabCaptions=false}
+
+% ---------- Mise en page ----------
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm,headheight=15pt]{geometry}
+\usepackage{xcolor}
+\definecolor{marine}{HTML}{1F2A44}
+\usepackage{graphicx}
+\graphicspath{{../figures/}{../../architecture/}}
+\usepackage{booktabs,tabularx,array}
+\usepackage[font=small,labelfont={bf,color=marine}]{caption}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\usepackage{float}
+\usepackage{tikz}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\emergencystretch=3em
+
+% ---------- Titres en bleu marine ----------
+\titleclass{\chapter}{straight}   % les chapitres s'enchaînent sans saut de page
+\titleformat{\chapter}[hang]{\color{marine}\bfseries\LARGE}{\thechapter.}{0.6em}{}
+\titleformat{name=\chapter,numberless}[hang]{\color{marine}\bfseries\LARGE}{}{0pt}{}
+\titlespacing*{\chapter}{0pt}{20pt}{14pt}
+\usepackage{tocloft}
+\setlength{\cftbeforechapskip}{2pt}
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{12pt}
+\renewcommand{\cftsecfont}{\small}
+\renewcommand{\cftsecpagefont}{\small}
+\usepackage{rotating}
+\renewcommand{\cfttoctitlefont}{\color{marine}\bfseries\LARGE}
+\titleformat{\section}{\color{marine}\bfseries\Large}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\color{marine}\bfseries\large}{\thesubsection}{0.6em}{}
+\titleformat{\paragraph}[runin]{\color{marine}\bfseries}{}{0pt}{}[.]
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\setcounter{tocdepth}{1}
+
+% ---------- En-tête et pied de page ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{marine}ModelWatch}
+\fancyhead[R]{\small\color{marine}\leftmark}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\chaptermark}[1]{\markboth{#1}{}}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------- Raccourcis ----------
+\DeclareRobustCommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\fleche}{$\rightarrow$}
+
+\begin{document}
+
+% ================= Page de garde =================
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[marine] ([yshift=4.2cm]current page.south west) rectangle (current page.south east);
+  \node[text=white] at ([yshift=2.1cm]current page.south)
+    {\large\textsc{Année universitaire 2026 – 2027}};
+\end{tikzpicture}
+
+\vspace*{-1.2cm}
+\noindent\includegraphics[width=0.52\textwidth]{logo_emsi.png}
+
+\vspace{3.2cm}
+\begin{center}
+{\large\bfseries Filière : Intelligence Artificielle et Data Science}\\[2pt]
+{\large\bfseries 4\textsuperscript{ème} année du cycle ingénieur}
+
+\vspace{2.2cm}
+\rule{0.75\textwidth}{0.6pt}\\[0.8cm]
+{\color{marine}\fontsize{24}{30}\selectfont\bfseries RAPPORT DU PROJET\\[4pt]
+PROCESSUS DÉCISIONNEL}\\[0.5cm]
+{\large\bfseries ModelWatch -- Surveillance continue d'un modèle de prédiction\\[2pt]
+de la durée des trajets de taxi}\\[0.6cm]
+\rule{0.75\textwidth}{0.6pt}
+\end{center}
+
+\vspace{2.2cm}
+\noindent\hspace{0.08\textwidth}%
+\begin{tabular}{@{}!{\color{black}\vrule width 0.8pt}l}
+\small\bfseries Réalisé par :\\[4pt]
+\textbf{BENHIMA} Hajar\\
+\textbf{OUAFRI} Manal\\
+\textbf{CHAIR} Salma
+\end{tabular}%
+\hspace{0.18\textwidth}%
+\begin{tabular}{@{}!{\color{black}\vrule width 0.8pt}l}
+\small\bfseries Encadré par :\\[4pt]
+Pr. \textbf{MDARBI} Fatima Ezzahra\\
+\\
+\\
+\end{tabular}
+\end{titlepage}
+
+% ================= Pages liminaires =================
+\pagenumbering{roman}
+\input{chapitres/00_resume}
+\clearpage
+\begingroup
+\linespread{0.9}\selectfont
+\tableofcontents
+\thispagestyle{plain}
+\endgroup
+
+\clearpage
+\pagenumbering{arabic}
+\input{chapitres/00_introduction}
+\input{chapitres/01_contexte}
+\input{chapitres/02_architecture}
+\input{chapitres/03_donnees}
+\input{chapitres/04_cube}
+\input{chapitres/05_ml}
+\input{chapitres/06_orchestration}
+\input{chapitres/07_gouvernance}
+\input{chapitres/08_limites}
+\input{chapitres/09_conclusion}
+\clearpage
+\input{chapitres/10_bibliographie}
+
+\end{document}

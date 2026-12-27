@@ -1,0 +1,19 @@
+\chapter*{Résumé}
+\thispagestyle{plain}
+
+Un modèle de machine learning en production se dégrade dès que les données réelles s'éloignent de ses données d'entraînement, souvent sans que personne ne s'en aperçoive. ModelWatch est une plateforme décisionnelle qui surveille en continu un modèle de prédiction de la durée des trajets de taxi à New York. Elle repose sur une architecture Lambda organisée en médaillon (Bronze, Silver, Gold) sur Delta Lake : l'historique 2024 est traité en batch avec Spark, et les trajets de 2025 sont rejoués dans PostgreSQL, captés par Debezium (CDC), transportés par Kafka et traités par Spark Structured Streaming. Une suite Great Expectations contrôle l'entrée de Silver et les deux chemins sont réconciliés dans Gold par un \code{MERGE} Delta idempotent. Deux modèles Spark MLlib, suivis dans MLflow, prédisent la durée des trajets et le risque de dégradation du premier modèle. La chaîne batch est orchestrée par Airflow, et les indicateurs sont publiés vers Superset et Grafana avec un masquage conforme au RGPD. Appliquée au péage de congestion de Manhattan (janvier 2025), la plateforme montre que l'erreur moyenne du modèle n'augmente pas : c'est le sens de l'erreur qui change. Une alerte fondée sur le biais permet de détecter cette dérive et de déclencher un réentraînement.
+
+\medskip
+\noindent\textbf{Mots-clés :} MLOps, dérive des données, architecture Lambda, Delta Lake, CDC, Spark, MLflow, Airflow.
+
+\vspace{1.2cm}
+\begingroup
+\selectlanguage{english}
+\noindent{\color{marine}\bfseries\LARGE Abstract}
+\medskip
+
+A machine learning model in production degrades as soon as real data drifts away from its training data, often without anyone noticing. ModelWatch is a decision-support platform that continuously monitors a model predicting taxi trip durations in New York City. It relies on a Lambda architecture organised as a medallion (Bronze, Silver, Gold) on Delta Lake: the 2024 history is processed in batch with Spark, while 2025 trips are replayed into PostgreSQL, captured by Debezium (CDC), carried by Kafka and processed by Spark Structured Streaming. A Great Expectations suite checks data entering Silver, and both paths are reconciled in Gold through an idempotent Delta \code{MERGE}. Two Spark MLlib models, tracked in MLflow, predict trip durations and the risk that the first model degrades. Airflow orchestrates the batch pipeline, and indicators are published to Superset and Grafana with GDPR-compliant masking. Applied to the Manhattan congestion pricing (January 2025), the platform shows that the model's average error does not increase: the direction of the error changes instead. A bias-based alert detects this drift and triggers retraining.
+
+\medskip
+\noindent\textbf{Keywords:} MLOps, data drift, Lambda architecture, Delta Lake, CDC, Spark, MLflow, Airflow.
+\endgroup

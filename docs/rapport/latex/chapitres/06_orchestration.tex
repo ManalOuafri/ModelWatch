@@ -1,0 +1,78 @@
+\chapter{Orchestration et restitution}\label{ch:orchestration}
+
+\section{Services de la plateforme}
+
+La plateforme de restitution est indépendante du socle de données : elle démarre seule, avec son propre PostgreSQL de métadonnées, et rejoint le réseau Docker du socle. Chaque service peut être lancé séparément pour économiser la mémoire (tableau~\ref{tab:services}). Aucun secret n'est écrit dans les fichiers versionnés : les URL de connexion sont construites au démarrage à partir du fichier \code{.env}.
+
+\begin{table}[htbp]
+\centering
+\caption{Services de la plateforme de restitution}\label{tab:services}
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Service} & \textbf{Version} & \textbf{Rôle} \\
+\midrule
+PostgreSQL & 16.16 & métadonnées d'Airflow, MLflow et Superset ; schéma \code{serving} \\
+MLflow & 2.22.4 & suivi des runs et registre des modèles \\
+Airflow & 2.11.2 & orchestration de la chaîne batch \\
+Superset & 4.1.4 & tableau de bord métier \\
+Grafana & 12.4.16 & monitoring temps réel \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Orchestration avec Airflow}
+
+Le DAG \code{modelwatch\_batch} enchaîne toutes les étapes batch : téléchargement, Bronze, Silver et Great Expectations, \textbf{contrôle de qualité bloquant}, réconciliation Gold, entraînement du modèle 1 (optionnel), scoring, monitoring, entraînement du modèle 2 et second monitoring (optionnels), cube, publication (figure~\ref{fig:dag}). Le modèle 2 s'entraîne sur la table de monitoring : il passe donc après le scoring et le monitoring, qui est relancé pour remplir le score de risque.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{airflow_dag.png}
+\caption{Graphe du DAG \code{modelwatch\_batch} dans Airflow}\label{fig:dag}
+\end{figure}
+
+Trois choix de conception guident ce DAG :
+\begin{enumerate}
+\item \textbf{Airflow pilote, Spark exécute} : chaque tâche lance son job dans le conteneur Spark du socle. On évite ainsi d'installer Spark dans Airflow et d'avoir deux environnements Python à maintenir.
+\item \textbf{Contrat de points d'entrée} : chaque étape correspond à un script idempotent qui sort avec un code d'erreur en cas d'échec. Tant qu'un script n'existait pas, la tâche affichait un simple message : le DAG a pu être écrit et testé avant les jobs des autres blocs.
+\item \textbf{Qualité bloquante} : le contrôle Great Expectations échoue dès qu'une ligne viole une règle, et la suite ne part pas sur des données invalides.
+\end{enumerate}
+
+Le DAG est déclenché à la main, avec des paramètres : télécharger ou non les données, réentraîner ou non, taille de la grille d'hyperparamètres. Lors du test depuis un clone propre, il a tourné \textbf{sans erreur de bout en bout}, entraînement des deux modèles compris, en 2~h~30 environ. Un second DAG léger republie seulement les tables des tableaux de bord. Les jobs continus ne sont pas dans Airflow, qui n'est pas fait pour des tâches sans fin.
+
+\section{Publication vers PostgreSQL}
+
+Superset et Grafana ne lisent pas le lakehouse : un script copie les tables Gold utiles dans le schéma \code{serving} de PostgreSQL. Le monitoring, les versions et les zones sont copiés tels quels ; les prédictions sont agrégées par minute, si bien qu'\textbf{aucune ligne par trajet ne sort du lakehouse}. Les tables sont vidées puis remplies : la publication est idempotente. Les tableaux de bord ne lisent que des \textbf{vues} qui retirent les cellules de moins de 10 trajets et ajoutent les libellés des zones et le seuil d'alerte de chaque version. Ils ont été construits sur des données de test au format du contrat, puis branchés sur le réel sans modification.
+
+\section{Superset : tableau de bord métier}
+
+Le tableau de bord « ModelWatch -- décisions » traduit chaque indicateur du tableau~\ref{tab:kpi} en graphique : MAE par version et par jour avec le seuil, PSI moyen et maximal, risque moyen du modèle 2, heures en alerte et zones à examiner. Il se filtre par version, zone, arrondissement et période (figures~\ref{fig:superset1} et~\ref{fig:superset2}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{superset_kpi.jpg}
+\caption{Superset, données réelles du 04/12/2024 au 28/02/2025 : risque du modèle 2, heures en alerte par jour et MAE comparée au seuil}\label{fig:superset1}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{superset_versions_zones.jpg}
+\caption{Superset : MAE par version, PSI et zones. La version 2 passe sous la version 1 en février}\label{fig:superset2}
+\end{figure}
+
+\section{Grafana : monitoring temps réel}
+
+Le tableau de bord « ModelWatch -- monitoring temps réel » est provisionné au démarrage : source de données et panneaux sont du code versionné. Il se rafraîchit toutes les 10 secondes et affiche l'état d'alerte, la MAE horaire et le seuil, le PSI, la MAE glissante sur 60~min et le biais glissant sur 24~h, le débit de trajets, le risque de dégradation et les zones en alerte (figures~\ref{fig:grafana1} et~\ref{fig:grafana2}).
+
+Sur la période affichée (28/12 au 20/01), 428 heures sur 553 sont en alerte alors que la MAE horaire dépasse rarement le seuil : c'est le biais glissant qui déclenche l'alerte. Elle devient presque continue dès le 02/01, avant le péage : l'effet des fêtes et celui du péage se superposent, et le tableau de bord ne permet pas à lui seul de les séparer.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{grafana_alerte.jpg}
+\caption{Grafana, 28/12/2024 au 20/01/2025 : état d'alerte, MAE et PSI}\label{fig:grafana1}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{grafana_zones.jpg}
+\caption{Grafana, même période : biais glissant, risque du modèle 2, alertes heure par heure et zones en alerte}\label{fig:grafana2}
+\end{figure}

@@ -1,0 +1,77 @@
+\chapter{Architecture}\label{ch:architecture}
+
+\section{Vue d'ensemble}
+
+L'architecture est de type \textbf{Lambda} \cite{marz2015}, organisée en \textbf{médaillon} (Bronze, Silver, Gold) sur \textbf{Delta Lake} \cite{armbrust2020} (figure~\ref{fig:architecture}). Elle se lit de gauche à droite :
+
+\begin{enumerate}
+\item \textbf{Ingestion} : le chemin batch lit les Parquet 2024 avec Spark ; le chemin temps réel rejoue les trajets 2025 dans PostgreSQL, les capte avec Debezium et les publie dans Kafka, d'où Spark Structured Streaming \cite{armbrust2018} les lit.
+\item \textbf{Bronze} : données brutes sans perte, avec leur lignage (fichier source ou offset Kafka).
+\item \textbf{Silver} : le même code de nettoyage pour les deux chemins, une suite Great Expectations à l'entrée, une quarantaine pour les rejets.
+\item \textbf{Gold} : réconciliation des deux chemins, puis tables produites par le ML (prédictions, monitoring horaire, versions) et cube.
+\item \textbf{Restitution} : publication des agrégats dans PostgreSQL, lus par Superset et Grafana.
+\end{enumerate}
+
+\begin{sidewaysfigure}
+\centering
+\includegraphics[width=\textheight]{architecture.pdf}
+\caption{Architecture de ModelWatch. Chemin batch en bleu, chemin temps réel en orange, pilotage (Airflow, MLflow) en pointillés}\label{fig:architecture}
+\end{sidewaysfigure}
+
+\section{Pourquoi une architecture Lambda}
+
+Les deux chemins répondent à deux besoins différents. Le \textbf{batch} traite un historique volumineux et figé : c'est sur lui qu'on entraîne le modèle et qu'on calcule la référence de la dérive ; il peut être recalculé entièrement, et un contrôle de qualité bloquant y a un sens. Le \textbf{temps réel} traite les trajets au fil de l'eau : le monitoring doit voir l'erreur monter dans l'heure, pas le lendemain.
+
+Une architecture \textbf{Kappa} \cite{kreps2014}, où tout passe par Kafka, aurait évité de maintenir deux chemins. Elle a été écartée : elle impose de réinjecter onze millions de trajets dans Kafka à chaque retraitement, ce qu'un poste de développement ne supporte pas, et l'entraînement des modèles reste un traitement batch.
+
+\section{Limites de Lambda et réponses apportées}
+
+La critique classique de Lambda porte sur trois points \cite{kreps2014}. Le tableau~\ref{tab:lambda} montre la réponse apportée à chacun.
+
+\begin{table}[htbp]
+\centering
+\caption{Limites de Lambda et réponses de ModelWatch}\label{tab:lambda}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Limite} & \textbf{Réponse} \\
+\midrule
+Logique dupliquée entre deux codes qui finissent par diverger & un module unique \code{spark/common} (nettoyage, durée, identifiant, règles) appelé par les deux chemins (section~\ref{sec:silver}) \\
+Réconciliation : un trajet peut arriver deux fois & identifiant stable, frontière au 01/01/2025 et \code{MERGE} Delta idempotent (section~\ref{sec:gold}) \\
+Exploitation de deux chaînes & jobs continus qui reprennent seuls par leurs checkpoints (section~\ref{sec:robustesse}) ; chaîne batch dans un seul DAG Airflow (chapitre~\ref{ch:orchestration}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Une limite demeure : le contrôle de qualité est bloquant en batch, mais il ne peut pas arrêter un flux ; en temps réel, il écarte les lignes en quarantaine et se vérifie après coup.
+
+\section{Un contrat entre les blocs}\label{sec:contrat}
+
+Le choix d'organisation est aussi un choix d'architecture. Les schémas des six tables partagées (\code{silver.trips}, \code{gold.trips}, \code{dim.zones}, \code{gold.predictions}, \code{gold.monitoring\_hourly}, \code{gold.model\_versions}) sont écrits une seule fois, en code. Tout job qui lit ou écrit l'une d'elles vérifie son schéma et échoue avec un message clair si une colonne manque, change de type ou contient des valeurs nulles interdites. Les conventions sont communes : fuseau horaire de New York, durées en minutes, zones de 1 à 265 (0 pour l'ensemble des zones).
+
+Chaque étape batch a de plus un point d'entrée standard : un script idempotent qui sort avec un code d'erreur en cas d'échec. Le DAG Airflow a ainsi pu être écrit avant les jobs des autres blocs. Les schémas validés le premier jour n'ont pas changé ensuite.
+
+\section{Déploiement}
+
+Toute la plateforme tourne en local dans deux fichiers Docker Compose qui partagent un réseau et le dossier des tables Delta (tableau~\ref{tab:deploiement}).
+
+\begin{table}[htbp]
+\centering
+\caption{Services déployés}\label{tab:deploiement}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Fichier} & \textbf{Services} \\
+\midrule
+\code{compose.core.yml} & PostgreSQL (source CDC), Kafka, Kafka Connect et Debezium, Spark ; profils \emph{streaming} (rejeu, Bronze et Silver en flux) et \emph{scoring} (scoring en flux) \\
+\code{compose.ops.yml} & Airflow, MLflow, Superset, Grafana et un PostgreSQL de métadonnées qui porte aussi le schéma \code{serving} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trois décisions encadrent ce déploiement :
+\begin{itemize}
+\item \textbf{Versions figées} : Spark 3.5.10, Delta Lake 3.3.3, Kafka 3.9.2, Debezium 2.7.4, Airflow 2.11.2, MLflow 2.22.4, Great Expectations 1.25.0, Superset 4.1.4, Grafana 12.4.16. Aucune image n'est en \code{latest} ; Spark 4, Airflow 3 et MLflow 3 ont été jugés trop récents pour un calendrier court.
+\item \textbf{Charge maîtrisée} : le rejeu porte sur 15~\% des trajets 2025 (sélection déterministe), accéléré 600 fois : une heure de données en 6 secondes, janvier et février en 2~h~20 environ.
+\item \textbf{Jobs continus hors d'Airflow} : un job de streaming ne se termine jamais, ce qui ne correspond pas au modèle de tâche d'Airflow. Ces jobs sont des services Docker qui reprennent là où ils s'étaient arrêtés.
+\end{itemize}
+
+Aucun secret n'est versionné : mots de passe, clés et sel de l'identifiant sont lus dans un fichier \code{.env} hors du dépôt.

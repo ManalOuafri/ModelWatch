@@ -1,0 +1,64 @@
+\chapter{Analytics : cube Spark SQL}\label{ch:cube}
+
+\section{Rôle du cube}
+
+Les tables \code{gold.predictions} (une ligne par trajet noté) et \code{gold.monitoring\_hourly} (une ligne par heure, zone et version) répondent à la question « que se passe-t-il maintenant ? ». Le cube répond aux questions d'analyse qui orientent les décisions : depuis quand l'erreur change, dans quels arrondissements, à quelles heures, pour quelle version. Il est construit par une étape batch du DAG, après le monitoring horaire.
+
+\section{Modèle dimensionnel}
+
+\paragraph{Fait} La table de faits est au grain \emph{heure × zone de départ × version du modèle}. Elle stocke des \textbf{sommes additives} tirées des prédictions (nombre de trajets, somme des erreurs absolues, des erreurs au carré, des erreurs signées, des durées prédites et réelles) et les indicateurs du monitoring (PSI, alerte, score de risque). Stocker des sommes plutôt que des moyennes permet de recalculer exactement la MAE, la RMSE et le biais à n'importe quel niveau d'agrégation : une moyenne de moyennes serait fausse dès que les volumes diffèrent.
+
+\paragraph{Dimensions} Le tableau~\ref{tab:dimensions} présente les trois dimensions et leurs hiérarchies.
+
+\begin{table}[htbp]
+\centering
+\caption{Dimensions du cube}\label{tab:dimensions}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Dimension} & \textbf{Hiérarchie} \\
+\midrule
+Modèle & nom du modèle \fleche{} version \\
+Zone & arrondissement \fleche{} zone TLC (265 zones) \\
+Période & mois \fleche{} semaine \fleche{} jour ; heure de la journée ; type de jour (semaine ou week-end) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Mesures} Nombre de trajets, MAE, RMSE, biais (prédit moins réel : positif quand le modèle surestime la durée), durées moyennes, PSI, heures et taux d'alerte, risque moyen. Le biais a été ajouté au cube parce qu'il s'est révélé être le meilleur signal de la dérive (section~\ref{sec:derive}).
+
+\section{Implémentation}
+
+Le cube est calculé en une seule requête Spark SQL \code{GROUP BY GROUPING SETS} avec dix ensembles de regroupement (version ; version × mois, semaine, jour, heure ; version × arrondissement ; version × zone, etc.). La fonction \code{grouping()} nomme le niveau de chaque ligne, ce qui rend les requêtes lisibles. Le résultat est écrit en Delta en mode \emph{overwrite} : relancer l'étape donne le même cube. Sur les tables réelles (4,6 millions de prédictions de décembre 2024 à février 2025, deux versions du modèle), le cube compte 4\,762 lignes. Les requêtes excluent les cellules de moins de 10 trajets (chapitre~\ref{ch:gouvernance}).
+
+\section{Requêtes d'analyse}
+
+Le flux 2025 ne contient que 15~\% des trajets : on compare des MAE et des biais d'une période à l'autre, jamais des volumes.
+
+\paragraph{Évolution hebdomadaire} La figure~\ref{fig:derive} montre la qualité du modèle semaine par semaine ; elle est commentée à la section~\ref{sec:derive}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{derive_hebdo.png}
+\caption{MAE, biais et PSI de \code{duration\_gbt-v1} par semaine (niveau version × semaine du cube)}\label{fig:derive}
+\end{figure}
+
+\paragraph{Biais par arrondissement} Le tableau~\ref{tab:arrondissements} compare les semaines avant et après le péage. Le basculement est général et le plus fort pour les départs du Queens (7,3~min d'écart). Sur février, la version 2 du modèle ramène le biais à $-0{,}30$~min à Manhattan et $-0{,}62$ dans le Queens. Hypothèse non vérifiée : une part importante de ces trajets part des aéroports vers Manhattan et traverse la zone à péage.
+
+\begin{table}[htbp]
+\centering
+\caption{Biais et MAE de \code{duration\_gbt-v1} par arrondissement, avant et après la semaine du 06/01/2025 (minutes)}\label{tab:arrondissements}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Arrondissement} & \textbf{Biais avant} & \textbf{Biais après} & \textbf{MAE avant} & \textbf{MAE après} & \textbf{Trajets} \\
+\midrule
+Manhattan & $-0{,}89$ & $+2{,}06$ & 4,29 & 3,77 & 3\,808\,084 \\
+Queens & $-2{,}66$ & $+4{,}64$ & 8,45 & 8,17 & 344\,098 \\
+Brooklyn & $-0{,}79$ & $+1{,}16$ & 8,92 & 7,73 & 77\,957 \\
+Bronx & $+3{,}82$ & $+5{,}74$ & 14,86 & 12,47 & 15\,173 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Erreur par heure} En semaine, la MAE est maximale entre 13~h et 16~h (5,7 à 6,0~min) et minimale la nuit (3,1~min) ; le week-end, le pic se décale vers 16--17~h. Le modèle est moins fiable quand le trafic est le plus variable.
+
+\paragraph{Zones les moins fiables} Parmi les zones de plus de 10\,000 trajets viennent en tête la zone « Unknown » (MAE 9,69~min), l'aéroport JFK (8,61~min), East Elmhurst et LaGuardia, puis des zones très fréquentées de Manhattan. Les aéroports sont aussi les zones les plus souvent en alerte (92~\% des heures). La version 2 réduit la MAE de JFK à 6,56~min.

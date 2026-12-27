@@ -1,0 +1,41 @@
+\chapter{Gouvernance, sécurité et RGPD}\label{ch:gouvernance}
+
+\section{Catalogue de métadonnées}
+
+Les outils de catalogue comme OpenMetadata ou DataHub demandent plusieurs services lourds, incompatibles avec un poste qui fait déjà tourner Spark, Kafka et Airflow. L'équipe a choisi un \textbf{catalogue versionné généré à partir du code}. Les colonnes, types et contraintes sont lus dans le contrat des tables, si bien que le catalogue ne peut pas en diverger. Les métadonnées que le code ne connaît pas (propriétaire, source, règles de qualité, rétention, données personnelles) sont décrites dans un fichier séparé. Un script produit le catalogue et une page HTML avec le \textbf{lignage} des données, des sources aux tableaux de bord (figure~\ref{fig:lignage}). Il refuse de tourner si une table du contrat n'a pas de fiche. Le catalogue couvre 20 objets.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{lignage.png}
+\caption{Lignage des données, généré à partir du catalogue}\label{fig:lignage}
+\end{figure}
+
+\section{Sécurité}
+
+L'accès aux données publiées est séparé en trois rôles PostgreSQL (tableau~\ref{tab:roles}). Les droits publics sont retirés sur la base et sur les bases de métadonnées. À chaque publication, le script se connecte avec le rôle de lecture et vérifie qu'il ne voit que les vues masquées et qu'aucune cellule de moins de 10 trajets n'est visible ; sinon il échoue. Dans Superset, le responsable MLOps a un rôle de lecture sans accès SQL ; dans Grafana, l'inscription et l'accès anonyme sont désactivés.
+
+\begin{table}[htbp]
+\centering
+\caption{Rôles PostgreSQL}\label{tab:roles}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X l}
+\toprule
+\textbf{Rôle} & \textbf{Droits} & \textbf{Utilisé par} \\
+\midrule
+\code{mw\_ingestion} & écriture dans \code{serving} & publication \\
+\code{mw\_analyste} & lecture de tout \code{serving} & analyse \\
+\code{mw\_lecture} & lecture des seules vues masquées & Superset, Grafana \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{RGPD}
+
+Les trajets de taxi sont des données personnelles : croisés avec d'autres sources, ils peuvent révéler les déplacements d'une personne. La politique de l'équipe suit les principes du règlement \cite{rgpd} :
+\begin{itemize}
+\item \textbf{Finalité} : surveiller un modèle, pas des personnes. Aucune décision ne porte sur un passager ou un chauffeur.
+\item \textbf{Minimisation} : des zones TLC au lieu de coordonnées GPS ; seules les colonnes utiles au modèle sont gardées ; seuls des agrégats sont publiés.
+\item \textbf{Pseudonymisation} : l'identifiant de trajet est un SHA-256 salé, avec un sel secret de 256 bits hors du dépôt. C'est une pseudonymisation, pas une anonymisation : Silver et Gold restent des données personnelles, accessibles aux seuls jobs.
+\item \textbf{Leçon du cas NYC 2014} : la TLC avait publié des numéros de licence hachés en MD5 sans sel ; l'espace des valeurs étant petit, le hachage a pu être inversé en calculant celui de toutes les valeurs possibles \cite{pandurangan2014}. D'où le sel, les zones au lieu du GPS et le masquage des petits groupes.
+\item \textbf{Masquage} : toute cellule de moins de 10 trajets est retirée des vues lues par les tableaux de bord.
+\item \textbf{Conservation et droits} : Bronze et quarantaine 90 jours ; l'effacement d'un trajet est possible en recalculant son identifiant avec le sel.
+\end{itemize}
