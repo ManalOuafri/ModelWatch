@@ -38,8 +38,16 @@ et le monitoring est relancé pour remplir `risk_score` avec ce modèle.
 
 **État des tests.** L'ordre des tâches et l'arrêt de la chaîne en cas d'échec ont été vérifiés avec
 `dag.test` et une exécution Spark simulée. Les étapes ont été lancées une par une sur les données réelles
-(test de bout en bout, T3.1), mais le DAG complet n'a pas encore tourné d'un seul tenant dans l'interface.
-Le DAG `modelwatch_publication`, lui, a été exécuté dans Airflow sur les tables Gold réelles :
+(test de bout en bout, T3.1). Le DAG complet a ensuite tourné d'un seul tenant dans l'interface le 21/12/2026,
+sur l'échantillon avec la grille `smoke` (13 min 07). Le 22/12, il a aussi réussi sur les données réelles, avec
+la même grille, depuis un clone propre (T3.1).
+
+![Run réussi du DAG modelwatch_batch](figures/airflow_run_vert.jpg)
+
+*Figure : run réussi de `modelwatch_batch`, le 21/12/2026, sur l'échantillon. Le téléchargement (en rose) est sauté :
+les données étaient déjà présentes.*
+
+Le DAG `modelwatch_publication` a aussi été exécuté dans Airflow, sur les tables Gold réelles :
 
 ![Run réussi du DAG modelwatch_publication](figures/airflow_publication.jpg)
 
