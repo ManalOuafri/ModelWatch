@@ -1,0 +1,269 @@
+/* ModelWatch — « salle de décision » (Superset 4.1), palette « Encre & papier »
+   Papier chaud, encre profonde, ambre taxi en signature. v1 marine, v2 sapin, seuil rouge brique.
+   Polices : Space Grotesk (titres), IBM Plex Sans (texte), IBM Plex Mono (étiquettes) — comme le diaporama. */
+/* Polices servies par Superset (docker/ops/superset/fonts, licence OFL) : la CSP interdit Google Fonts. */
+@font-face { font-family: 'Space Grotesk'; src: url('/static/assets/mw-fonts/SpaceGrotesk-VF.woff2') format('woff2');
+  font-weight: 300 700; font-display: swap; }
+@font-face { font-family: 'IBM Plex Sans'; src: url('/static/assets/mw-fonts/IBMPlexSans-VF.woff2') format('woff2');
+  font-weight: 100 700; font-display: swap; }
+@font-face { font-family: 'IBM Plex Mono'; src: url('/static/assets/mw-fonts/IBMPlexMono-Medium.woff2') format('woff2');
+  font-weight: 500; font-display: swap; }
+@font-face { font-family: 'IBM Plex Mono'; src: url('/static/assets/mw-fonts/IBMPlexMono-SemiBold.woff2') format('woff2');
+  font-weight: 600; font-display: swap; }
+
+:root {
+  --mw-paper: #F2EEE6;
+  --mw-card: #FFFDF8;
+  --mw-ink: #1C1A16;
+  --mw-muted: #6E675B;
+  --mw-line: #E5DED0;
+  --mw-taxi: #E6A100;
+  --mw-v1: #2F4A8C;
+  --mw-v2: #2C8770;
+  --mw-red: #BF4338;
+  --mw-amber: #C4851A;
+  --mw-green: #3A8A57;
+  --mw-display: 'Space Grotesk', 'IBM Plex Sans', system-ui, sans-serif;
+  --mw-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --mw-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+}
+
+/* ---------- fond et en-tête du dashboard */
+.dashboard, .dashboard-content, .grid-container, #app, .dashboard-header, body {
+  background: var(--mw-paper) !important;
+}
+.dashboard-content { font-family: var(--mw-body); color: var(--mw-ink); }
+.header-with-actions {
+  background: var(--mw-ink) !important;
+  border-bottom: 4px solid var(--mw-taxi) !important;
+}
+.header-with-actions .dynamic-title,
+.header-with-actions .editable-title input,
+.header-with-actions .editable-title span,
+.header-with-actions [data-test="editable-title-input"] {
+  font-family: var(--mw-display) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  color: #FFFFFF !important;
+  background: transparent !important;
+}
+.header-with-actions .metadata-bar, .header-with-actions .anticon,
+.header-with-actions [data-test="dashboard-header-container"] * { color: #CFC8BA !important; }
+.header-with-actions .ant-tag, .header-with-actions .publish-status { background: rgba(230,161,0,.16) !important; color: var(--mw-taxi) !important; border: none !important; }
+
+.header-with-actions .metadata-bar, .header-with-actions [class*="MetadataBar"],
+.header-with-actions .title-panel + div div[class*="css"] { background: transparent !important; }
+.header-with-actions .metadata-bar *, .header-with-actions .title-panel ~ * span { color: #B5AD9E !important; }
+
+/* barre de filtres horizontale */
+[data-test="filter-bar"], .filter-bar, [data-test="horizontal-filterbar"] {
+  background: var(--mw-paper) !important;
+  border-bottom: 1px solid var(--mw-line) !important;
+}
+
+/* ---------- grille : plus d'air entre les cartes */
+.grid-content { padding: 8px 20px 60px !important; }
+.grid-row { gap: 0; }
+
+/* ---------- cartes (graphiques) : surface calme, un seul niveau d'ombre, en-tête aéré */
+.dashboard-component-chart-holder {
+  background: var(--mw-card) !important;
+  border: 1px solid #E5DED0 !important;
+  border-radius: 14px !important;
+  box-shadow: 0 1px 0 rgba(28,26,22,.03), 0 6px 18px -10px rgba(28,26,22,.10) !important;
+  padding: 20px 22px 14px !important;
+  transition: box-shadow .25s ease, border-color .25s ease;
+}
+.dashboard-component-chart-holder:hover {
+  border-color: #D6CCB8 !important;
+  box-shadow: 0 1px 0 rgba(28,26,22,.03), 0 14px 30px -14px rgba(28,26,22,.20) !important;
+}
+.chart-header .header-title, [data-test="slice-header"] .header-title,
+.chart-header .editable-title, .chart-header .editable-title span {
+  font-family: var(--mw-display) !important;
+  font-weight: 600 !important;
+  font-size: 15px !important;
+  color: var(--mw-ink) !important;
+  letter-spacing: -0.005em;
+}
+/* menu ⋮ discret, révélé au survol */
+.dashboard-component-chart-holder .header-controls { opacity: .25; transition: opacity .2s ease; }
+.dashboard-component-chart-holder:hover .header-controls { opacity: 1; }
+
+/* ---------- cartes d'indicateur (grand nombre)
+   Titre en petites capitales · pastille d'état en haut à droite · chiffre + unité · badge d'évolution ·
+   description courte · jauge valeur / repère. Les contenus et couleurs propres à chaque carte sont générés
+   par superset_setup.py (variables --mw-state, --mw-tint, --mw-tint-ink). */
+.dashboard-component-chart-holder:has([data-test-viz-type="big_number_total"]) {
+  padding: 18px 22px 18px !important;
+}
+.dashboard-component-chart-holder:has([data-test-viz-type="big_number_total"]) .chart-slice { position: relative; }
+.dashboard-component-chart-holder:has([data-test-viz-type="big_number_total"]) .header-title,
+.dashboard-component-chart-holder:has([data-test-viz-type="big_number_total"]) .header-title a {
+  font-family: var(--mw-mono) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--mw-muted) !important;
+}
+.dashboard-component-chart-holder:has([data-test-viz-type="big_number_total"]) .chart-slice::before {
+  position: absolute; top: -2px; right: 30px; z-index: 2;
+  font: 600 11px/1 var(--mw-body); letter-spacing: .02em;
+  padding: 5px 9px 5px 20px; border-radius: 999px;
+  color: var(--mw-tint-ink, var(--mw-muted)); background: var(--mw-tint, #EFEBE3);
+  background-image: radial-gradient(circle at 10px 50%, var(--mw-state, #A39B8C) 3.5px, transparent 4px);
+}
+.dashboard-component-chart-holder:has([data-test-viz-type="big_number_total"]) .superset-legacy-chart-big-number {
+  justify-content: flex-start !important; padding-top: 18px;
+}
+.superset-legacy-chart-big-number .header-line,
+.big_number .header-line, .header-line {
+  font-family: var(--mw-display) !important;
+  font-weight: 600 !important;
+  font-size: 46px !important;
+  line-height: 1 !important;
+  height: auto !important;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+  color: var(--mw-ink) !important;
+  padding-bottom: 12px !important;
+}
+.header-line::after {
+  font-family: var(--mw-body); font-size: 17px; font-weight: 500; letter-spacing: 0;
+  color: var(--mw-muted); margin-left: 6px;
+}
+.subheader-line, .subtitle-line {
+  font-family: var(--mw-body) !important;
+  font-size: 13px !important;
+  line-height: 1.45 !important;
+  color: var(--mw-muted) !important;
+  height: auto !important;
+}
+/* badge d'évolution (au-dessus de la description) */
+.subheader-line::before {
+  display: table; margin: 0 0 10px; padding: 3px 8px; border-radius: 6px;
+  font: 600 12px/1.3 var(--mw-body); font-variant-numeric: tabular-nums;
+}
+/* jauge : remplissage = valeur, trait vertical = repère */
+.subheader-line::after {
+  content: ""; display: block; height: 6px; margin-top: 14px; border-radius: 999px;
+}
+
+/* ---------- tableaux */
+.dashboard-component-chart-holder table { font-family: var(--mw-body) !important; font-size: 13px !important; }
+.dashboard-component-chart-holder table thead th {
+  font-family: var(--mw-mono) !important;
+  font-size: 11px !important;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--mw-muted) !important;
+  background: #F7F2E8 !important;
+  border-bottom: 1px solid var(--mw-line) !important;
+}
+.dashboard-component-chart-holder table tbody td { border-color: #EEE7DA !important; color: var(--mw-ink); }
+.dashboard-component-chart-holder table tbody tr:hover td { background: #F8F1E2 !important; }
+
+/* ---------- markdown : textes du dashboard */
+.dashboard-markdown .dashboard-component-chart-holder {
+  font-family: var(--mw-body);
+  color: var(--mw-ink);
+  overflow: hidden;
+}
+.dashboard-markdown h4 {
+  font-family: var(--mw-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  color: var(--mw-muted);
+  margin: 0 0 10px;
+}
+.dashboard-markdown h1 {
+  font-family: var(--mw-display);
+  font-weight: 500;
+  font-size: 34px;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  margin: 0 0 14px;
+  max-width: 24ch;
+}
+.dashboard-markdown h2 {
+  font-family: var(--mw-display);
+  font-weight: 500;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  margin: 0 0 6px;
+}
+.dashboard-markdown p { font-size: 14.5px; line-height: 1.6; color: #3E3A32; margin: 0 0 8px; max-width: 92ch; }
+.dashboard-markdown strong { color: var(--mw-ink); font-weight: 600; }
+.dashboard-markdown code {
+  font-family: var(--mw-mono); font-size: 12.5px; background: #EFE7D6; padding: 1px 6px; border-radius: 5px; color: var(--mw-ink);
+}
+
+/* bandeau d'accueil : carte sombre, signature jaune taxi */
+#MARKDOWN-hero .dashboard-component-chart-holder {
+  background: var(--mw-ink) !important;
+  border: none !important;
+  background-image:
+    radial-gradient(1200px 300px at 100% 0%, rgba(230,161,0,.16), transparent 60%),
+    linear-gradient(135deg, #1C1A16, #2E2A22),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 28px) !important;
+  padding: 30px 34px !important;
+}
+#MARKDOWN-hero h4 { color: var(--mw-taxi); }
+#MARKDOWN-hero h4::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 2px;
+  background: var(--mw-taxi); vertical-align: 0;
+}
+#MARKDOWN-hero h1 { color: #FFFFFF; }
+#MARKDOWN-hero p { color: #CFC8BA; }
+#MARKDOWN-hero strong { color: #FFFFFF; }
+#MARKDOWN-hero code { background: rgba(255,255,255,.1); color: #F3D58A; }
+
+#MARKDOWN-legend .dashboard-component-chart-holder { padding: 24px 26px !important; }
+#MARKDOWN-legend p { font-size: 13.5px; margin-bottom: 10px; break-inside: avoid; }
+#MARKDOWN-legend .safe-markdown, #MARKDOWN-legend .markdown-container { columns: 3; column-gap: 40px; }
+#MARKDOWN-legend h4 { column-span: all; }
+#MARKDOWN-legend em { color: var(--mw-muted); font-size: 12.5px; }
+
+/* titres de chapitre : sans carte, filet coloré par décision */
+[id^="MARKDOWN-s"] .dashboard-component-chart-holder {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 30px 4px 0 2px !important;
+  border-top: 1px solid var(--mw-line) !important;
+  border-radius: 0 !important;
+}
+[id^="MARKDOWN-s"] h4 { color: var(--mw-chip, var(--mw-muted)); }
+[id^="MARKDOWN-s"] h4::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%;
+  background: var(--mw-chip, var(--mw-taxi)); vertical-align: 1px;
+}
+[id^="MARKDOWN-s"] p { font-size: 14px; color: var(--mw-muted); }
+#MARKDOWN-s0 { --mw-chip: var(--mw-ink); }
+#MARKDOWN-s1 { --mw-chip: var(--mw-red); }
+#MARKDOWN-s2 { --mw-chip: var(--mw-green); }
+#MARKDOWN-s3 { --mw-chip: var(--mw-amber); }
+#MARKDOWN-s4 { --mw-chip: var(--mw-v1); }
+#MARKDOWN-s5 { --mw-chip: var(--mw-taxi); }
+
+/* ---------- finitions */
+.subheader-line { font-size: 15px !important; line-height: 1.45 !important; }
+.header-with-actions [data-test="metadata-bar"], .header-with-actions [data-test="metadata-bar"] * {
+  background: transparent !important; color: #B5AD9E !important;
+}
+
+/* notes du hero (repères, définitions, portée du filtre) : petit texte sous un filet */
+#MARKDOWN-hero p:last-of-type, #MARKDOWN-hero .mw-hero-notes {
+  font-size: 12.5px; line-height: 1.7; color: #A8A091; margin-top: 22px; padding-top: 16px;
+  border-top: 1px solid rgba(255,255,255,.12);
+}
+#MARKDOWN-hero p:last-of-type b, #MARKDOWN-hero .mw-hero-notes b { color: #EDE8DE; font-weight: 600; }
+
+/* bouton d'édition aux couleurs de la palette (au lieu du bleu Superset) */
+.header-with-actions [data-test="edit-dashboard-button"], .header-with-actions .ant-btn-primary {
+  background: var(--mw-taxi) !important; color: var(--mw-ink) !important; border: none !important;
+  font-weight: 600 !important;
+}
