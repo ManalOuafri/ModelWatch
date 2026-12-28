@@ -22,7 +22,7 @@ Science, 4ᵉ année du cycle ingénieur — encadré par **Pr. MDARBI Fatima Ez
 |---|---|
 | Rapport (PDF) | [`docs/rapport/Rapport_ModelWatch.pdf`](docs/rapport/Rapport_ModelWatch.pdf) — sources LaTeX dans [`docs/rapport/latex/`](docs/rapport/latex/) |
 | Présentation | [`docs/soutenance/ModelWatch_presentation.pdf`](docs/soutenance/ModelWatch_presentation.pdf) |
-| Vidéo de la démo (2 min 14) | [`docs/soutenance/ModelWatch_demo.mp4`](docs/soutenance/ModelWatch_demo.mp4) |
+| Vidéo de la démo (2 min 34) | [`docs/soutenance/ModelWatch_demo.mp4`](docs/soutenance/ModelWatch_demo.mp4) |
 | Schéma d'architecture | [`docs/architecture/`](docs/architecture/) |
 | Captures des tableaux de bord | [`docs/screens/`](docs/screens/) |
 | Fiche de contribution | [`docs/contributions.md`](docs/contributions.md) |
