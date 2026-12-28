@@ -1,0 +1,141 @@
+\chapter{Machine learning : modèles, évaluation et MLflow}\label{ch:ml}
+
+\section{Exploration et nettoyage des données 2024}\label{sec:exploration}
+
+L'exploration porte sur les trajets d'octobre à décembre 2024 et réutilise les règles de nettoyage du module partagé, pour analyser exactement les données que verra le modèle. La durée médiane est de 13,9~min et le 99\textsuperscript{e} centile de 73~min : la borne de 180~min est confortable. Le nombre de passagers manque pour 10~\% des trajets, gardés avec une catégorie « inconnu ». Deux règles de qualité en sont issues (section~\ref{sec:silver}).
+
+\section{Features du modèle 1}
+
+Le modèle prédit la durée \textbf{au départ du trajet} : seules des informations connues à ce moment sont utilisées.
+\begin{itemize}
+\item \textbf{Calendrier} : heure, jour de la semaine, week-end, jour férié.
+\item \textbf{Trajet} : nombre de passagers, vendeur.
+\item \textbf{Agrégats appris sur la période d'entraînement} : durée médiane par paire de zones, par paire et tranche de 3~h, par zone de départ et d'arrivée ; distance médiane de la paire ; nombre de trajets de la paire. Sous 30 trajets, chaque agrégat se replie sur un niveau plus large.
+\end{itemize}
+
+La distance réelle est \textbf{exclue} : elle n'est connue qu'à l'arrivée et ferait « fuiter » la réponse. Elle est remplacée par la distance médiane de la paire de zones. Les montants sont exclus pour la même raison. Les agrégats sont calculés sur l'entraînement seulement, sauvegardés avec le modèle dans MLflow et réappliqués tels quels au test et au scoring : aucune information future n'entre dans le modèle.
+
+\section{Protocole d'évaluation}
+
+Le découpage est \textbf{temporel}, par jours entiers : 70~\% pour l'entraînement (01/10 au 03/12/2024), 15~\% pour la validation, 15~\% pour le test (jusqu'au 31/12). Un découpage aléatoire aurait mélangé des trajets d'un même jour entre entraînement et test, et donné une évaluation trop optimiste : en production, le modèle prédit toujours un futur qu'il n'a jamais vu. Les hyperparamètres sont choisis sur la validation, et le test n'est utilisé qu'une fois. Chaque modèle est comparé à une référence simple (\emph{baseline}) : un modèle complexe ne se justifie que s'il fait nettement mieux qu'elle.
+
+Les métriques retenues sont la MAE (erreur absolue moyenne, en minutes), lisible par le métier, et la RMSE, plus sensible aux grosses erreurs. Pour le modèle 2, dont les classes sont déséquilibrées, l'exactitude (\emph{accuracy}) serait trompeuse : on retient le rappel, la précision, le F1 et l'aire sous la courbe précision-rappel (PR-AUC).
+
+\section{Évaluation du modèle 1 : régression de la durée}
+
+\paragraph{Apport des features} L'exploration a mesuré ce que chaque groupe de features apporte, en prédisant la durée de décembre par une médiane apprise sur octobre et novembre (tableau~\ref{tab:ablation}).
+
+\begin{table}[htbp]
+\centering
+\caption{Erreur selon l'information utilisée (décembre 2024)}\label{tab:ablation}
+\begin{tabular}{lr}
+\toprule
+\textbf{Information utilisée} & \textbf{MAE (min)} \\
+\midrule
+Aucune (durée médiane globale) & 10,01 \\
+Heure seule & 9,93 \\
+Paire de zones & 5,66 \\
+Paire de zones et heure & 5,19 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Interprétation.} L'heure seule n'apporte presque rien, alors que la paire de zones divise l'erreur par deux : la durée d'un trajet dépend d'abord de son origine et de sa destination. L'heure ne devient utile qu'en combinaison avec la paire, parce que l'effet du trafic dépend du trajet. C'est ce qui a guidé le choix des features.
+
+\paragraph{Modèle retenu et comparaison} Le modèle est un \code{GBTRegressor} de Spark MLlib, entraîné sur 20~\% des 7,5 millions de trajets d'entraînement par contrainte de mémoire. Le tableau~\ref{tab:modele1} le compare à la baseline, la durée médiane par paire de zones, dans quatre configurations.
+
+\begin{table}[htbp]
+\centering
+\caption{Modèle 1 comparé à la baseline (MAE de test, en minutes)}\label{tab:modele1}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X rrr}
+\toprule
+\textbf{Configuration} & \textbf{Baseline} & \textbf{GBT} & \textbf{Gain} \\
+\midrule
+Échantillon d'une semaine (octobre) & 6,05 & 5,37 & $-11{,}3$~\% \\
+Historique complet, grille réduite & 5,37 & 4,77 & $-11{,}3$~\% \\
+\textbf{Historique complet, grille complète (v1)} & \textbf{5,39} & \textbf{4,60} & $\mathbf{-14{,}7}$~\% \\
+Nouveau régime, janvier 2025 (v2, section~\ref{sec:derive}) & 4,25 & 3,43 & $-19{,}2$~\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Sur le test de fin décembre (1\,338\,919 trajets), la version retenue obtient une MAE de 4,60~min contre 5,39 pour la baseline, et une RMSE de 7,26~min contre 8,92 ($-18{,}6$~\%). Les features les plus importantes sont la médiane par paire et tranche horaire (0,59), puis l'heure (0,10).
+
+\emph{Interprétation.} Le GBT bat la baseline dans toutes les configurations, et l'écart grandit avec la quantité de données et la richesse de la grille : le modèle exploite des interactions (paire, heure, jour) qu'une médiane ne capture pas. La RMSE baisse davantage que la MAE : le modèle corrige surtout les grosses erreurs, celles qui gênent le plus un client. L'erreur résiduelle reste toutefois de l'ordre de 4~min, avec une erreur médiane de 3~min : une part de la durée (accidents, attente, itinéraire choisi) n'est pas prévisible au départ. Enfin, appliqué à la table Silver produite par la chaîne d'ingestion, le modèle obtient 4,62~min au lieu de 4,60 : la chaîne réelle et l'exploration produisent les mêmes données.
+
+\section{Scoring et monitoring}\label{sec:monitoring}
+
+Le scoring charge la version en production depuis le registre MLflow, recalcule les features et écrit les prédictions par un \code{MERGE} sur l'identifiant du trajet et la version : rejouer un lot ne double rien. Le monitoring agrège par heure, zone et version (plus une ligne « toutes zones ») le volume, la MAE, la RMSE, le PSI et l'alerte.
+
+\paragraph{PSI} Le \emph{Population Stability Index} \cite{yurdakul2018} compare la distribution des durées réelles d'une fenêtre à celle de la période d'entraînement, en dix classes. La référence est prise par zone et tranche de 3~h, car le trafic de 3~h et celui de 17~h ne sont pas comparables. Repères usuels : moins de 0,1 stable, 0,1 à 0,25 à surveiller, au-delà dérive forte.
+
+\paragraph{Règle d'alerte} Une cellule heure × zone est en alerte si (au moins 30 durées connues \textbf{et} MAE supérieure à 5,98~min, soit la MAE de test × 1,3) \textbf{ou} (au moins 200 durées connues sur les 24 dernières heures \textbf{et} biais moyen supérieur à 2~min en valeur absolue). Le tableau~\ref{tab:alertes} compare cette règle aux deux règles essayées avant elle.
+
+\begin{table}[htbp]
+\centering
+\caption{Règle d'alerte initiale et règle retenue}\label{tab:alertes}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Règle} & \textbf{Sans dérive (semaine d'octobre)} & \textbf{Après le péage (05--19/01/2025)} \\
+\midrule
+MAE > seuil & 36~\% des cellules en alerte & alerte quasi permanente, sans lien avec la dérive \\
+MAE > seuil, au moins 30 trajets & bruit supprimé & dérive non détectée (la MAE baisse) \\
+\textbf{Règle retenue (MAE ou biais)} & \textbf{2,8~\% des cellules} & \textbf{96,4~\% des heures « toutes zones »} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{Interprétation.} La première règle alerte trop souvent : une heure à un ou deux trajets lents suffit à dépasser le seuil, si bien qu'un tiers des cellules sont en alerte sans aucune dérive, et une alarme permanente finit par être ignorée. Un minimum de volume supprime ce bruit, mais la règle devient alors aveugle à la dérive, puisque la MAE baisse après le péage (section~\ref{sec:derive}). Seul l'ajout du biais glissant permet d'avoir à la fois peu de fausses alertes et une détection franche de la dérive. Le PSI a été écarté de la règle : sur de petites fenêtres, il atteint 0,16 en médiane sans aucune dérive, par simple effet d'échantillon.
+
+\section{Évaluation du modèle 2 : risque de dégradation}
+
+Pour chaque heure et chaque zone, le modèle 2 prédit si la MAE de \textbf{l'heure suivante} dépassera le seuil, afin de planifier un réentraînement avant que l'erreur ne soit visible. Ses features sont l'état de l'heure (MAE, PSI, volume, alerte), l'historique de la zone (MAE des heures précédentes, moyennes sur 3~h et 24~h) et le calendrier. Pour disposer d'assez d'exemples positifs, il est entraîné sur un historique qui inclut une partie de 2025, avec un test strictement postérieur, et les classes sont pondérées. C'est une régression logistique MLlib, dont le seuil de décision (0,7) est choisi sur la validation. La référence est une règle de persistance : « si la MAE dépasse le seuil maintenant, elle le dépassera l'heure suivante ».
+
+\begin{table}[htbp]
+\centering
+\caption{Modèle 2 comparé à la règle de persistance (test : 16\,146 fenêtres, 12~\% positives)}\label{tab:modele2}
+\begin{tabular}{lrrrr}
+\toprule
+ & \textbf{Rappel} & \textbf{Précision} & \textbf{F1} & \textbf{PR-AUC} \\
+\midrule
+Règle de persistance & 0,633 & 0,615 & 0,624 & 0,640 \\
+Modèle 2, version 1 (ancienne définition de l'alerte) & -- & 0,592 & 0,664 & 0,726 \\
+\textbf{Modèle 2, version 2 (retenue)} & \textbf{0,718} & \textbf{0,628} & \textbf{0,670} & \textbf{0,723} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Interprétation.} À précision égale, le modèle 2 détecte 14~\% de dégradations en plus que la règle (rappel de 0,72 contre 0,63). La règle de persistance est pourtant une référence exigeante, car l'erreur d'une heure ressemble beaucoup à celle de l'heure précédente ; le gain vient de l'historique de la zone et du calendrier, qui annoncent les heures de pointe. Une précision de 0,63 signifie qu'environ un tiers des alertes sont de fausses alarmes : c'est acceptable ici, car une fausse alarme coûte un examen, alors qu'une dégradation manquée coûte des estimations fausses aux clients. La comparaison des deux versions montre enfin qu'un modèle dépend de la définition de ses entrées : après le changement de la règle d'alerte, la version 1 a gardé sa PR-AUC mais perdu en précision, et a dû être remplacée.
+
+\section{Résultat principal : une dérive sans hausse de l'erreur}\label{sec:derive}
+
+Le scénario attendu était : péage le 05/01/2025, hausse de l'erreur, alerte. Les données réelles montrent autre chose (figure~\ref{fig:derive}) :
+\begin{itemize}
+\item \textbf{la MAE baisse} : 4,75~min en décembre, 4,40 en janvier, 4,20 en février ;
+\item \textbf{le biais change de signe} : le modèle sous-estimait les durées en décembre ($-1{,}08$~min sur le mois), il les surestime de 2,71~min la semaine du 06/01, puis de 2,47 et 2,07~min sur janvier et février ;
+\item \textbf{les trajets sont plus courts} : la durée médiane passe de 14,6 à 11,5~min ;
+\item \textbf{le PSI monte}, de 0,15--0,19 en décembre à 0,44--0,55 en 2025.
+\end{itemize}
+
+\emph{Interprétation.} Les trajets sont devenus plus courts, ce qui est cohérent avec la baisse de trafic attendue du péage. Le modèle, appris sur l'automne 2024, continue de prédire les durées d'avant : il surestime systématiquement. Comme les trajets courts ont aussi des erreurs absolues plus petites, la MAE baisse, et une surveillance fondée sur elle seule conclurait que tout va bien. Le biais révèle le problème : les erreurs ont changé de \emph{sens}, pas de taille. Deux réserves s'imposent. L'effet des fêtes de fin d'année se superpose à celui du péage : le PSI monte dès la semaine du 30/12. Et une partie de la hausse du PSI en 2025 vient de l'échantillonnage du flux (15~\% des trajets, donc des fenêtres plus petites).
+
+\paragraph{Réentraînement} Pour fermer la boucle, une version 2 du modèle 1 a été entraînée sur le nouveau régime (janvier 2025), avec le même protocole. Le tableau~\ref{tab:v2} compare les deux versions sur les mêmes trajets de février, ce qui rend la comparaison équitable.
+
+\begin{table}[htbp]
+\centering
+\caption{Versions 1 et 2 du modèle 1 sur les 354\,447 trajets du 10 au 28/02/2025}\label{tab:v2}
+\begin{tabular}{lrrr}
+\toprule
+ & \textbf{MAE (min)} & \textbf{Biais (min)} & \textbf{Heures en alerte} \\
+\midrule
+\code{duration\_gbt-v1} (production) & 4,23 & $+2{,}17$ & 79,6~\% \\
+\textbf{\code{duration\_gbt-v2} (candidate)} & \textbf{3,42} & $\mathbf{-0{,}30}$ & \textbf{3,0~\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Interprétation.} La version 2 réduit la MAE de 19~\%, supprime presque entièrement le biais et fait tomber les alertes de 80~\% à 3~\% des heures : le réentraînement corrige bien la cause de l'alerte, et pas seulement son symptôme. Elle n'a toutefois vu qu'un mois de données et un seul régime ; elle est donc enregistrée comme \emph{candidate}, et sa promotion reste une décision humaine, jouée pendant la démonstration. Le scoring en continu bascule alors sur elle sans redémarrage.
+
+\section{Suivi MLflow et gestion des versions}
+
+Chaque entraînement est un run MLflow \cite{zaharia2018} qui enregistre les paramètres, les métriques (validation, test, référence) et les artefacts (agrégats de features, référence du PSI). Un modèle n'entre dans le registre que s'il bat sa référence sur le test. L'alias \emph{production} du registre désigne la version active : promouvoir une version revient à déplacer cet alias. La table \code{gold.model\_versions} est reconstruite depuis le registre après chaque entraînement et chaque monitoring, avec le statut de chaque version (\emph{production}, \emph{candidate}, \emph{retired}).

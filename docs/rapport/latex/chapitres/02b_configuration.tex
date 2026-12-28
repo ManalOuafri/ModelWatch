@@ -1,0 +1,91 @@
+\chapter{Configuration et déploiement}\label{ch:configuration}
+
+Ce chapitre décrit l'environnement nécessaire, la configuration de la plateforme et la procédure qui permet de la reconstruire à partir du dépôt Git. Toute la plateforme tourne en local, dans des conteneurs Docker : aucun Python, Java ni Spark n'est à installer sur la machine hôte.
+
+\section{Environnement d'exécution}
+
+La plateforme demande Docker (Docker Desktop sous Windows et macOS), Git, un terminal bash et environ 10~Go d'espace disque. Docker doit disposer d'au moins 8~Go de mémoire. Elle a été testée sous Windows~11 (16~Go de mémoire, dont 10 alloués à Docker) et sous macOS. Les versions de tous les composants sont figées (tableau~\ref{tab:versions}) : chaque image Docker est épinglée sur une version précise, jamais sur \code{latest}, pour que l'installation donne le même résultat sur toutes les machines. Les branches les plus récentes (Spark~4, Airflow~3, MLflow~3) ont été écartées : trop récentes pour un calendrier court.
+
+\begin{table}[htbp]
+\centering
+\caption{Versions figées des composants}\label{tab:versions}
+\begin{tabular}{llll}
+\toprule
+\textbf{Composant} & \textbf{Version} & \textbf{Composant} & \textbf{Version} \\
+\midrule
+Spark (Scala 2.12, Java 17) & 3.5.10 & Airflow & 2.11.2 \\
+Delta Lake & 3.3.3 & MLflow & 2.22.4 \\
+Kafka (mode KRaft) & 3.9.2 & Great Expectations & 1.25.0 \\
+Debezium (Kafka Connect) & 2.7.4 & Superset & 4.1.4 \\
+PostgreSQL & 16.16 & Grafana & 12.4.16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Organisation des services}
+
+Les services sont répartis dans deux fichiers Docker Compose qui partagent un réseau et le dossier des tables Delta (tableau~\ref{tab:services-ports}). Le \emph{socle} porte les données ; la \emph{plateforme} porte l'orchestration et la restitution, et peut démarrer seule. Les traitements continus sont rangés dans des \emph{profils} qu'on n'active qu'au besoin : un poste de développement ne peut pas tout faire tourner en même temps.
+
+\begin{table}[htbp]
+\centering
+\caption{Services, profils et ports exposés}\label{tab:services-ports}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X l}
+\toprule
+\textbf{Fichier} & \textbf{Services} & \textbf{Ports} \\
+\midrule
+\code{compose.core.yml} & PostgreSQL source, Kafka, Kafka Connect, Spark (maître et worker) & 5433, 29092, 8083, 8090 \\
+\quad $\hookrightarrow$ profil \emph{streaming} & rejeu, Bronze et Silver en flux & -- \\
+\quad $\hookrightarrow$ profil \emph{scoring} & scoring en flux & -- \\
+\code{compose.ops.yml} & Airflow, MLflow, Superset, Grafana, PostgreSQL de la plateforme & 8080, 5050, 8088, 3000, 5434 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Spark est configuré une fois pour toutes dans son image : extensions Delta Lake, fuseau horaire de New York, connecteurs Kafka et JDBC. Le worker dispose par défaut de 2 cœurs et 2~Go de mémoire, réglables par variables d'environnement.
+
+\section{Paramétrage}
+
+Tout le paramétrage propre à une installation passe par un fichier \code{.env}, créé à partir du modèle \code{.env.example} du dépôt. Ce fichier contient les secrets : il n'est jamais versionné. Le tableau~\ref{tab:env} en donne les variables, regroupées par rôle.
+
+\begin{table}[htbp]
+\centering
+\caption{Variables du fichier \code{.env}}\label{tab:env}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Variables} & \textbf{Rôle} \\
+\midrule
+\code{POSTGRES\_USER}, \code{POSTGRES\_PASSWORD}, \code{POSTGRES\_DB} & base PostgreSQL du socle (source du CDC) \\
+\code{TRIP\_ID\_SALT} & sel secret de l'identifiant de trajet (pseudonymisation) \\
+\code{REPLAY\_SAMPLE\_RATE}, \code{REPLAY\_SPEEDUP} & part des trajets rejoués (0,15) et accélération (600) \\
+\code{MLFLOW\_TRACKING\_URI} & adresse du serveur MLflow \\
+\code{AIRFLOW\_*}, \code{SUPERSET\_*}, \code{GRAFANA\_*} & comptes administrateurs et clés de session \\
+\code{PG\_ROLE\_INGESTION\_PASSWORD}, \code{PG\_ROLE\_ANALYSTE\_PASSWORD}, \code{PG\_ROLE\_LECTURE\_PASSWORD} & rôles d'accès aux données publiées (chapitre~\ref{ch:gouvernance}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Procédure de lancement}\label{sec:lancement}
+
+La procédure complète figure dans le README du dépôt. Elle se résume en six étapes, toutes lancées depuis la racine du dépôt :
+
+\begin{enumerate}
+\item \textbf{Configuration} : cloner le dépôt, copier \code{.env.example} en \code{.env} et le remplir.
+\item \textbf{Données} : \code{bash scripts/download\_data.sh} télécharge les fichiers de la TLC (300~Mo).
+\item \textbf{Socle et chemin batch} : démarrer \code{compose.core.yml}, puis lancer Bronze, Silver, le contrôle de qualité et la réconciliation.
+\item \textbf{Chemin temps réel} : activer le profil \emph{streaming} ; le rejeu de janvier et février dure environ 2~h~20.
+\item \textbf{Plateforme} : démarrer \code{compose.ops.yml} ; Grafana est configuré automatiquement, Superset par un script.
+\item \textbf{Chaîne batch complète} : déclencher le DAG \code{modelwatch\_batch} dans Airflow.
+\end{enumerate}
+
+Chaque job Spark est lancé dans le conteneur Spark, par exemple :
+
+\begin{center}
+\fbox{\parbox{0.9\textwidth}{\small\ttfamily docker compose -f docker/compose.core.yml exec spark-master \textbackslash\\
+\hspace*{2em}spark-submit spark/silver/build\_silver.py -{}-mode batch}}
+\end{center}
+
+Le DAG accepte des paramètres au déclenchement : télécharger ou non les données (\code{run\_download}), réentraîner ou non les modèles (\code{run\_training}), taille de la grille d'hyperparamètres (\code{training\_grid} : \emph{quick} ou \emph{smoke}) et source des données (\code{source}).
+
+\section{Ressources et durées}
+
+Sur le poste de test, la chaîne batch prend environ 40~minutes de Bronze à Gold, contrôles de qualité compris. L'entraînement du modèle 1 dépend de la grille : environ 15~minutes avec la grille réduite (\emph{smoke}), plusieurs heures avec la grille complète (\emph{quick}). Le DAG complet a tourné en 2~h~30 avec la grille réduite sur les données réelles. La mémoire est la principale contrainte : pendant un traitement batch lourd, il faut arrêter les services inutiles (chaîne temps réel, Kafka), faute de quoi Spark perd ses exécuteurs. Ces consignes, découvertes lors du test depuis un clone propre, sont documentées dans le README.

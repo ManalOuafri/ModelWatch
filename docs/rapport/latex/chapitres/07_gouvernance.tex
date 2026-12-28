@@ -1,0 +1,80 @@
+\chapter{Gouvernance, sécurité et RGPD}\label{ch:gouvernance}
+
+\section{Catalogue de métadonnées}
+
+Les outils de catalogue comme OpenMetadata ou DataHub demandent plusieurs services lourds, incompatibles avec un poste qui fait déjà tourner Spark, Kafka et Airflow. L'équipe a choisi un \textbf{catalogue versionné généré à partir du code}. Les colonnes, types et contraintes sont lus dans le contrat des tables, si bien que le catalogue ne peut pas en diverger. Les métadonnées que le code ne connaît pas (propriétaire, source, règles de qualité, rétention, données personnelles) sont décrites dans un fichier séparé. Un script produit le catalogue et une page HTML avec le \textbf{lignage} des données, des sources aux tableaux de bord (figure~\ref{fig:lignage}). Il refuse de tourner si une table du contrat n'a pas de fiche. Le catalogue couvre 20 objets.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=1.6mm]},
+  n/.style={draw=black!60, fill=fonddelta, rounded corners=2pt, align=center, text width=2.2cm, minimum height=6.5mm, inner sep=2pt},
+  src/.style={n, fill=white, sharp corners},
+  srv/.style={n, fill=fondops},
+  tdb/.style={n, fill=marine!12, draw=marine, text width=2.0cm},
+  fl/.style={->, black!60},
+  titre/.style={font=\scriptsize\bfseries\color{marine}}
+]
+% colonnes : x = 0 / 2.7 / 5.4 / 8.1 / 10.8 / 13.5
+\foreach \x/\t in {0/Sources, 2.7/Bronze et Silver, 5.4/Gold, 8.1/Gold (ML), 10.8/{Schéma \code{serving}}, 13.6/Tableaux de bord}
+  \node[titre] at (\x,0.9) {\t};
+\node[src] (s1) at (0,0)    {Parquet TLC 2024};
+\node[src] (s2) at (0,-1)   {flux 2025 (Kafka)};
+\node[src] (s3) at (0,-2.4) {zones TLC};
+\node[src] (s4) at (0,-4.2) {registre MLflow};
+\node[n] (br) at (2.7,0)    {bronze.trips};
+\node[n] (sv) at (2.7,-1)   {silver.trips};
+\node[n] (qu) at (2.7,-2)   {quarantaine};
+\node[n] (gt) at (5.4,-1)   {gold.trips};
+\node[n] (dz) at (5.4,-2.4) {dim.zones};
+\node[n] (gp) at (8.1,0)    {gold.predictions};
+\node[n] (gm) at (8.1,-1.2) {gold.monitoring\_\\hourly};
+\node[n] (gv) at (8.1,-4.2) {gold.model\_\\versions};
+\node[srv] (t1) at (10.8,0)    {prédictions par minute, activité};
+\node[srv] (t2) at (10.8,-1.2) {monitoring horaire};
+\node[srv] (t3) at (10.8,-2.4) {zones};
+\node[srv] (t4) at (10.8,-4.2) {versions};
+\node[tdb] (gr) at (13.6,-0.6) {Grafana};
+\node[tdb] (su) at (13.6,-2.6) {Superset};
+\draw[fl] (s1)--(br); \draw[fl] (s2.east)--(br.west);
+\draw[fl] (br)--(sv); \draw[fl] (br.south east) to[bend left=25] (qu.north east);
+\draw[fl] (sv)--(gt); \draw[fl] (s3)--(dz);
+\draw[fl] (gt.east) -- (6.75,-1) |- (gp.west); \draw[fl] (gp)--(gm);
+\draw[fl] (s4)--(gv); \draw[black!60] (6.75,-4.2) -- (6.75,-1); \fill[black!60] (6.75,-4.2) circle (0.6mm) (6.75,-1) circle (0.6mm);
+\draw[fl] (gp)--(t1); \draw[fl] (gm)--(t2); \draw[fl] (dz)--(t3); \draw[fl] (gv)--(t4);
+\draw[fl] (t1.east)--(gr); \draw[fl] (t2.east)--(gr); \draw[fl] (t2.east)--(su);
+\draw[fl] (t3.east)--(su); \draw[fl] (t4.east)--(su);
+\node[font=\scriptsize\itshape, align=center, text width=4.6cm] at (12.1,-5.2) {les tableaux de bord ne lisent que des vues masquées (< 10 trajets)};
+\end{tikzpicture}
+\caption{Lignage des données, des sources aux tableaux de bord (d'après le catalogue)}\label{fig:lignage}
+\end{figure}
+
+\section{Sécurité}
+
+L'accès aux données publiées est séparé en trois rôles PostgreSQL (tableau~\ref{tab:roles}). Les droits publics sont retirés sur la base et sur les bases de métadonnées. À chaque publication, le script se connecte avec le rôle de lecture et vérifie qu'il ne voit que les vues masquées et qu'aucune cellule de moins de 10 trajets n'est visible ; sinon il échoue. Dans Superset, le responsable MLOps a un rôle de lecture sans accès SQL ; dans Grafana, l'inscription et l'accès anonyme sont désactivés.
+
+\begin{table}[htbp]
+\centering
+\caption{Rôles PostgreSQL}\label{tab:roles}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X l}
+\toprule
+\textbf{Rôle} & \textbf{Droits} & \textbf{Utilisé par} \\
+\midrule
+\code{mw\_ingestion} & écriture dans \code{serving} & publication \\
+\code{mw\_analyste} & lecture de tout \code{serving} & analyse \\
+\code{mw\_lecture} & lecture des seules vues masquées & Superset, Grafana \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{RGPD}
+
+Les trajets de taxi sont des données personnelles : croisés avec d'autres sources, ils peuvent révéler les déplacements d'une personne. La politique de l'équipe suit les principes du règlement \cite{rgpd} :
+\begin{itemize}
+\item \textbf{Finalité} : surveiller un modèle, pas des personnes. Aucune décision ne porte sur un passager ou un chauffeur.
+\item \textbf{Minimisation} : des zones TLC au lieu de coordonnées GPS ; seules les colonnes utiles au modèle sont gardées ; seuls des agrégats sont publiés.
+\item \textbf{Pseudonymisation} : l'identifiant de trajet est un SHA-256 salé, avec un sel secret de 256 bits hors du dépôt. C'est une pseudonymisation, pas une anonymisation : Silver et Gold restent des données personnelles, accessibles aux seuls jobs.
+\item \textbf{Leçon du cas NYC 2014} : la TLC avait publié des numéros de licence hachés en MD5 sans sel ; l'espace des valeurs étant petit, le hachage a pu être inversé en calculant celui de toutes les valeurs possibles \cite{pandurangan2014}. D'où le sel, les zones au lieu du GPS et le masquage des petits groupes.
+\item \textbf{Masquage} : toute cellule de moins de 10 trajets est retirée des vues lues par les tableaux de bord.
+\item \textbf{Conservation et droits} : Bronze et quarantaine 90 jours ; l'effacement d'un trajet est possible en recalculant son identifiant avec le sel.
+\end{itemize}

@@ -1,0 +1,84 @@
+\chapter{Orchestration et restitution}\label{ch:orchestration}
+
+La plateforme de restitution (Airflow, MLflow, Superset, Grafana et leur PostgreSQL de métadonnées, chapitre~\ref{ch:configuration}) est indépendante du socle de données : elle démarre seule et rejoint le réseau Docker du socle. Aucun secret n'est écrit dans les fichiers versionnés : les URL de connexion sont construites au démarrage à partir du fichier \code{.env}.
+
+\section{Orchestration avec Airflow}
+
+Le DAG \code{modelwatch\_batch} enchaîne toutes les étapes batch : téléchargement, Bronze, Silver et Great Expectations, \textbf{contrôle de qualité bloquant}, réconciliation Gold, entraînement du modèle 1 (optionnel), scoring, monitoring, entraînement du modèle 2 et second monitoring (optionnels), cube, publication (figure~\ref{fig:dag}). Le modèle 2 s'entraîne sur la table de monitoring : il passe donc après le scoring et le monitoring, qui est relancé pour remplir le score de risque.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=1.8mm]},
+  t/.style={draw=batch, fill=fondbatch, rounded corners=2pt, align=center, minimum height=9mm, text width=2.35cm, inner sep=2pt},
+  opt/.style={t, dashed},
+  ge/.style={t, draw=red!70!black, fill=red!6, very thick},
+  fl/.style={->, thick, black!70}
+]
+\node[t]   (a1) at (0,0)      {télécharge-\\ment};
+\node[t]   (a2) at (3.1,0)    {Bronze\\batch};
+\node[t]   (a3) at (6.2,0)    {Silver et\\Great Expectations};
+\node[ge]  (a4) at (9.3,0)    {contrôle de qualité\\\textbf{bloquant}};
+\node[t]   (a5) at (12.4,0)   {réconciliation\\Gold};
+\node[opt] (b1) at (12.4,-1.8) {entraînement\\modèle 1};
+\node[t]   (b2) at (9.3,-1.8)  {scoring\\batch};
+\node[t]   (b3) at (6.2,-1.8)  {monitoring\\horaire};
+\node[opt] (b4) at (3.1,-1.8)  {entraînement\\modèle 2};
+\node[t]   (b5) at (0,-1.8)    {monitoring\\avec risque};
+\node[t]   (c1) at (0,-3.6)    {cube\\Spark SQL};
+\node[t]   (c2) at (3.1,-3.6)  {publication\\\code{serving}};
+\draw[fl] (a1)--(a2); \draw[fl] (a2)--(a3); \draw[fl] (a3)--(a4); \draw[fl] (a4)--(a5);
+\draw[fl] (a5)--(b1); \draw[fl] (b1)--(b2); \draw[fl] (b2)--(b3); \draw[fl] (b3)--(b4); \draw[fl] (b4)--(b5);
+\draw[fl] (b5)--(c1); \draw[fl] (c1)--(c2);
+\node[anchor=west, align=left, font=\scriptsize] at (6.0,-3.6) {%
+  \tikz\node[t, text width=4mm, minimum height=3mm]{}; tâche toujours exécutée\\[2pt]
+  \tikz\node[opt, text width=4mm, minimum height=3mm]{}; tâche optionnelle (paramètre \code{run\_training})\\[2pt]
+  \tikz\node[ge, text width=4mm, minimum height=3mm]{}; arrête la chaîne si une règle échoue};
+\end{tikzpicture}
+\caption{Enchaînement des tâches du DAG \code{modelwatch\_batch}}\label{fig:dag}
+\end{figure}
+
+Trois choix de conception guident ce DAG :
+\begin{enumerate}
+\item \textbf{Airflow pilote, Spark exécute} : chaque tâche lance son job dans le conteneur Spark du socle. On évite ainsi d'installer Spark dans Airflow et d'avoir deux environnements Python à maintenir.
+\item \textbf{Contrat de points d'entrée} : chaque étape correspond à un script idempotent qui sort avec un code d'erreur en cas d'échec. Tant qu'un script n'existait pas, la tâche affichait un simple message : le DAG a pu être écrit et testé avant les jobs des autres blocs.
+\item \textbf{Qualité bloquante} : le contrôle Great Expectations échoue dès qu'une ligne viole une règle, et la suite ne part pas sur des données invalides.
+\end{enumerate}
+
+Le DAG est déclenché à la main, avec des paramètres (section~\ref{sec:lancement}). L'ordre des tâches et l'arrêt de la chaîne en cas d'échec ont d'abord été vérifiés avec une exécution Spark simulée. Le DAG complet a ensuite tourné \textbf{sans erreur de bout en bout} dans l'interface, d'abord sur l'échantillon avec la grille réduite, en 13~minutes environ (figure~\ref{fig:runvert}), puis sur les données réelles depuis un clone propre du dépôt. Un second DAG léger republie seulement les tables des tableaux de bord. Les jobs continus ne sont pas dans Airflow, qui n'est pas fait pour des tâches sans fin.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{airflow_run_vert_rapport.jpg}
+\caption{Run réussi de \code{modelwatch\_batch} : toutes les tâches sont vertes ; le téléchargement (en rose) est sauté car les données étaient déjà présentes}\label{fig:runvert}
+\end{figure}
+
+\section{Publication vers PostgreSQL}
+
+Superset et Grafana ne lisent pas le lakehouse : un script copie les tables Gold utiles dans le schéma \code{serving} de PostgreSQL. Le monitoring, les versions et les zones sont copiés tels quels ; les prédictions sont agrégées par minute, si bien qu'\textbf{aucune ligne par trajet ne sort du lakehouse}. Les tables sont vidées puis remplies : la publication est idempotente. Les tableaux de bord ne lisent que des \textbf{vues} qui retirent les cellules de moins de 10 trajets et ajoutent les libellés des zones et le seuil d'alerte de chaque version. Ils ont été construits sur des données de test au format du contrat, puis branchés sur le réel sans modification.
+
+\section{Superset : tableau de bord métier}
+
+Le tableau de bord « ModelWatch -- décisions » est organisé comme une suite de questions que se pose le responsable MLOps. En tête, une \textbf{recommandation} calculée sur les 7 derniers jours (conserver, examiner, réentraîner ou promouvoir) et quatre indicateurs repris du tableau~\ref{tab:kpi} : erreur moyenne, heures en alerte, biais et risque de l'heure suivante. Chaque indicateur porte un état (stable, à surveiller, alerte), son évolution sur 7 jours et une jauge qui le situe par rapport à son repère. Les chapitres suivants apportent les preuves : fiabilité des données (taux de rejet, contrôles Great Expectations, parcours des trajets du CDC au modèle, motifs de quarantaine), cause des alertes (biais ou erreur), comparaison des versions 1 et 2 sur les mêmes trajets, profil horaire du biais, dérive (PSI) et zones où le modèle se trompe le plus (figure~\ref{fig:superset}).
+
+Sur la dernière semaine de février, la recommandation est de \textbf{promouvoir la version 2} : elle se trompe de 19~\% de moins que la version en production, avec 4~\% d'heures en alerte contre 82~\% pour la version 1. Le tableau de bord ne fait que proposer : la promotion reste une décision humaine, prise dans MLflow.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{superset_situation_rapport.jpg}\\[0mm]
+\includegraphics[width=\textwidth]{superset_v1v2_rapport.jpg}
+\caption{Superset, données réelles. En haut : recommandation et quatre indicateurs, semaine du 22 au 28/02/2025. En bas : erreur moyenne par jour des versions 1 et 2 avec leurs seuils, et registre MLflow}\label{fig:superset}
+\end{figure}
+
+\section{Grafana : monitoring temps réel}
+
+Le tableau de bord « ModelWatch -- tour de contrôle » est provisionné au démarrage : source de données et panneaux sont du code versionné, et sa définition est générée par un script. Il se rafraîchit toutes les 10 secondes et se lit de haut en bas. Huit tuiles résument la dernière heure : état, erreur rapportée au seuil, biais sur 24~h, risque de l'heure suivante, PSI, part d'heures en alerte, fraîcheur des données et taux de quarantaine. Viennent ensuite la santé du modèle (MAE horaire et seuil, biais glissant sur 24~h), la dérive des données et le débit, l'anticipation (risque du modèle 2, alerte heure par heure) et les zones en alerte. Un sélecteur choisit la version du modèle (figure~\ref{fig:grafana}).
+
+La figure compare les deux versions. Du 28/12 au 20/01, la version 1 est en alerte 77~\% des heures (428 sur 553), alors que sa MAE horaire dépasse rarement le seuil : c'est le biais glissant qui déclenche l'alerte. Elle devient presque continue dès le 02/01, avant le péage : l'effet des fêtes et celui du péage se superposent, et le tableau de bord ne permet pas à lui seul de les séparer. Après le réentraînement, la version 2 est stable du 10 au 28/02 : son biais reste proche de zéro et seules 3~\% des heures sont en alerte.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{grafana_v1_alerte_rapport.jpg}\\[0mm]
+\includegraphics[width=\textwidth]{grafana_v2_stable_rapport.jpg}
+\caption{Grafana, « tour de contrôle ». En haut : version 1 du 28/12/2024 au 20/01/2025, en alerte à cause du biais. En bas : version 2 du 10 au 28/02/2025, stable}\label{fig:grafana}
+\end{figure}

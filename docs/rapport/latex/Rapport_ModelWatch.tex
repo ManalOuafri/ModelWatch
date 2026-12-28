@@ -1,0 +1,168 @@
+% Rapport du projet ModelWatch — Processus décisionnel, EMSI 2026–2027.
+% Compilation : pdflatex main.tex (deux fois, pour le sommaire et les renvois).
+\documentclass[12pt,a4paper]{report}
+
+% ---------- Langue, police, encodage ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english,french]{babel}
+\usepackage{newtxtext,newtxmath}   % Times (équivalent libre de Times New Roman)
+\usepackage{microtype}
+\addto\captionsfrench{\renewcommand{\tablename}{Tableau}\renewcommand{\figurename}{Figure}}
+\frenchsetup{CustomiseFigTabCaptions=false}
+
+% ---------- Mise en page ----------
+\usepackage[a4paper,top=2.3cm,bottom=2.3cm,left=2.3cm,right=2.3cm,headheight=15pt]{geometry}
+\usepackage{xcolor}
+\definecolor{marine}{HTML}{1F2A44}
+\usepackage{graphicx}
+\graphicspath{{../figures/}{../../architecture/}}
+\usepackage{booktabs,tabularx,array}
+\usepackage[font=small,labelfont={bf,color=marine}]{caption}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt}
+\usepackage{etoolbox}
+\AtBeginEnvironment{tabular}{\small}
+\AtBeginEnvironment{tabularx}{\small}
+\AtBeginEnvironment{thebibliography}{\footnotesize\setlength{\itemsep}{0pt}}
+\setlength{\textfloatsep}{12pt plus 10pt minus 2pt}
+\setlength{\intextsep}{12pt}
+\setlength{\floatsep}{12pt plus 10pt minus 2pt}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+% Couleurs des schémas
+\definecolor{batch}{HTML}{1F5FA8}
+\definecolor{flux}{HTML}{D9730D}
+\definecolor{fondbatch}{HTML}{E8F0FB}
+\definecolor{fondflux}{HTML}{FDEFE2}
+\definecolor{fonddelta}{HTML}{FFF6D5}
+\definecolor{fondops}{HTML}{EEEEEE}
+\definecolor{fondml}{HTML}{F1EDF9}
+\usepackage[nobottomtitles*]{titlesec}
+\renewcommand{\bottomtitlespace}{0.12\textheight} % un titre trop près du bas de page passe à la page suivante
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\emergencystretch=3em
+% Paragraphes sans retrait, séparés par un petit espace
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt plus 1pt}
+\flushbottom % pages remplies : seuls l'espace entre paragraphes (1 pt max) et l'espace autour des figures s'ajustent
+% Placement des figures : les garder avec le texte plutôt que sur des pages isolées
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+
+% ---------- Titres en bleu marine ----------
+\titleclass{\chapter}{straight}   % les chapitres s'enchaînent sans saut de page
+\titleformat{\chapter}[hang]{\color{marine}\bfseries\LARGE}{\thechapter.}{0.6em}{}
+\titleformat{name=\chapter,numberless}[hang]{\color{marine}\bfseries\LARGE}{}{0pt}{}
+\titlespacing*{\chapter}{0pt}{20pt}{6pt}
+\usepackage{tocloft}
+\setlength{\cftbeforechapskip}{0pt}
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{16pt}
+\setlength{\cftbeforesecskip}{0pt}
+\renewcommand{\cftsecfont}{\small}
+\renewcommand{\cftsecpagefont}{\small}
+\usepackage{rotating}
+\renewcommand{\cfttoctitlefont}{\color{marine}\bfseries\LARGE}
+\titleformat{\section}{\color{marine}\bfseries\Large}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\color{marine}\bfseries\large}{\thesubsection}{0.6em}{}
+\titleformat{\paragraph}[runin]{\color{marine}\bfseries}{}{0pt}{}[.]
+\titlespacing*{\paragraph}{0pt}{4pt}{0.6em}
+\titlespacing*{\section}{0pt}{14pt}{1pt}
+\titlespacing*{\subsection}{0pt}{10pt}{0pt}
+\setcounter{tocdepth}{1}
+
+% ---------- En-tête et pied de page ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{marine}ModelWatch}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\chaptermark}[1]{\markboth{#1}{}}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------- Raccourcis ----------
+\DeclareRobustCommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\fleche}{$\rightarrow$}
+
+\begin{document}
+
+% ================= Page de garde =================
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[marine] ([yshift=3.0cm]current page.south west) rectangle (current page.south east);
+  \node[text=white] at ([yshift=1.5cm]current page.south)
+    {\fontsize{16}{20}\selectfont\textls[120]{Année universitaire 2026 – 2027}};
+\end{tikzpicture}
+
+\vspace*{-1.2cm}
+\noindent\includegraphics[width=0.52\textwidth]{logo_emsi.png}
+
+\vspace{3.2cm}
+\begin{center}
+{\large\bfseries Filière : Intelligence Artificielle et Data Science}\\[2pt]
+{\large\bfseries 4\textsuperscript{ème} année du cycle ingénieur}
+
+\vspace{2.2cm}
+\rule{0.75\textwidth}{0.6pt}\\[0.8cm]
+{\color{marine}\fontsize{24}{30}\selectfont\bfseries RAPPORT DU PROJET\\[4pt]
+PROCESSUS DÉCISIONNEL}\\[0.5cm]
+{\large\bfseries ModelWatch -- Surveillance continue d'un modèle de prédiction\\[2pt]
+de la durée des trajets de taxi}\\[0.6cm]
+\rule{0.75\textwidth}{0.6pt}
+\end{center}
+
+\vspace{1.2cm}
+\begin{center}
+\hspace*{1.2cm}% décale le bloc d'environ 0,6 cm vers la droite
+\begin{tabular}[t]{@{}!{\color{black}\vrule width 0.8pt}l}
+\small\bfseries Réalisé par :\\[4pt]
+\textbf{BENHIMA} Hajar\\
+\textbf{OUAFRI} Manal\\
+\textbf{CHAIR} Salma
+\end{tabular}%
+\hspace{0.2\textwidth}%
+\raisebox{-0.6cm}{\begin{tabular}[t]{@{}!{\color{black}\vrule width 0.8pt}l}
+\small\bfseries Encadré par :\\[4pt]
+Pr. \textbf{MDARBI} Fatima Ezzahra
+\end{tabular}}
+\end{center}
+\end{titlepage}
+
+% ================= Pages liminaires =================
+\pagenumbering{roman}
+\input{chapitres/00_resume}
+\clearpage
+\begingroup
+\linespread{0.9}\small\setlength{\parskip}{0pt}
+\tableofcontents
+\thispagestyle{plain}
+\endgroup
+
+\clearpage
+\pagenumbering{arabic}
+\input{chapitres/00_introduction}
+\input{chapitres/01_contexte}
+\input{chapitres/02_architecture}
+\input{chapitres/02b_configuration}
+\input{chapitres/03_donnees}
+\input{chapitres/04_cube}
+\input{chapitres/05_ml}
+\input{chapitres/06_orchestration}
+\input{chapitres/07_gouvernance}
+\input{chapitres/08_limites}
+\input{chapitres/09_conclusion}
+\clearpage
+\input{chapitres/10_bibliographie}
+
+\end{document}

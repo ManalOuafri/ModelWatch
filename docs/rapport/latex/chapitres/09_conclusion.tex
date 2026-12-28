@@ -1,0 +1,11 @@
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+\markboth{Conclusion générale}{}
+
+ModelWatch répond à la question posée en introduction : la plateforme détecte une dérive réelle, celle du péage de congestion de Manhattan, sur des données qu'elle reçoit en continu, et donne au responsable MLOps les indicateurs dont il a besoin pour décider.
+
+Le résultat principal n'est pourtant pas celui qui était attendu : après le péage, ce n'est pas la taille de l'erreur qui a changé, mais son \emph{sens}. Ce constat a conduit à ajouter le biais à la règle d'alerte, puis à entraîner une nouvelle version du modèle : le cycle surveiller, réentraîner et promouvoir a ainsi été parcouru sur des données réelles.
+
+Sur le plan de l'ingénierie, deux choix ont rendu possible un travail à trois en peu de temps : un contrat de tables écrit en code dès le premier jour, qui a permis à chaque bloc d'avancer sans attendre les autres, et un module de nettoyage unique, qui fait de Lambda une architecture à deux chemins mais à une seule logique. Le test de bout en bout depuis un clone vierge du dépôt a confirmé que l'ensemble se reconstruit à partir de la seule documentation.
+
+Ce projet nous a enfin montré qu'un système décisionnel ne se juge pas seulement à la qualité de ses modèles, mais à sa capacité à signaler, au bon moment et à la bonne personne, que ces modèles ne sont plus fiables.

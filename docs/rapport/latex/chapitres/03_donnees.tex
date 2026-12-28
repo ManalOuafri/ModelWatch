@@ -1,0 +1,68 @@
+\chapter{Ingestion, médaillon, qualité et réconciliation}\label{ch:donnees}
+
+\section{Chemin batch : des fichiers à Bronze}
+
+Un script télécharge les cinq fichiers Parquet et le référentiel des zones (306~Mo). Il est idempotent et vérifie le format de chaque fichier, pour qu'un téléchargement interrompu ne laisse jamais un fichier tronqué.
+
+Le job Bronze charge les trois mois de 2024 \textbf{sans transformation} : les 20 colonnes d'origine gardent leur nom et leur type. Seules s'ajoutent la source (\code{batch} ou \code{stream}), l'heure d'ingestion et le lignage (fichier d'origine, ou offset Kafka pour le flux). Résultat : \textbf{11\,148\,511 lignes}, exactement le nombre déclaré dans les métadonnées des fichiers, en 2~min~20. Une relance remplace la partition au lieu d'ajouter des lignes. Garder Bronze brut a permis de recalculer Silver quand deux règles de nettoyage ont été ajoutées après l'exploration des données (section~\ref{sec:exploration}).
+
+\section{Chemin temps réel : rejeu et capture des changements}\label{sec:cdc}
+
+\paragraph{Rejeu} Un service réinsère les trajets de 2025 dans une table PostgreSQL, \textbf{dans l'ordre de leur heure d'arrivée} : un trajet est enregistré quand il se termine. Il conserve 15~\% des trajets (sélection déterministe), soit 1\,057\,916 trajets, et reprend après un arrêt sans réinsérer ce qui l'a déjà été.
+
+\paragraph{Capture} Debezium \cite{debezium}, déployé dans Kafka Connect, lit le journal de transactions de PostgreSQL et publie chaque insertion dans un topic Kafka. La source n'a pas à être modifiée pour être captée : c'est l'intérêt du CDC par rapport à une interrogation périodique de la table. La configuration du connecteur est versionnée et enregistrée automatiquement au démarrage.
+
+\paragraph{Bronze en flux} Spark Structured Streaming lit le topic et écrit dans la même table Bronze. Une difficulté est apparue : Debezium transmet les horodatages sans fuseau comme s'ils étaient en UTC, alors qu'il s'agit de l'heure locale de New York. Ils sont reconvertis sans décalage, pour que les deux chemins aient exactement la même représentation des dates.
+
+\section{Silver : un seul code de nettoyage}\label{sec:silver}
+
+Les deux modes de Silver (batch et flux) appellent la \textbf{même fonction} du module partagé. Cette fonction :
+\begin{enumerate}
+\item type les colonnes au format du contrat et calcule la durée en minutes ;
+\item applique \textbf{dix règles de qualité nommées} : colonne obligatoire nulle, source inconnue, montant négatif, zone hors 1--265, date hors période, départ après l'arrivée, distance négative, durée hors 1--180~min, vitesse aberrante (plus de 80~mph), trajet immobile (plus d'une heure à moins de 1~mph) ;
+\item envoie chaque ligne rejetée en \textbf{quarantaine}, avec le nom de la règle en cause ;
+\item calcule l'identifiant \code{trip\_id} : SHA-256 d'un sel secret et des champs qui identifient le trajet ;
+\item dédoublonne sur cet identifiant.
+\end{enumerate}
+
+La règle « montant négatif » illustre l'intérêt de l'exploration : 86,5~\% des montants négatifs ont un jumeau exact, le même trajet avec le même montant en positif. Ce sont des écritures d'annulation, pas des trajets. Sans cette règle, le mois d'octobre comptait 54\,703 identifiants en double ; avec elle, 7\,012, retirés ensuite par le dédoublonnage.
+
+En batch, Silver compte \textbf{10\,822\,569 trajets} pour 2024, avec 318\,921 lignes en quarantaine (2,86~\%) et 7\,021 doublons retirés. En flux, chaque micro-lot est fusionné par un \code{MERGE} « insérer si l'identifiant est absent » : un événement reçu deux fois ne crée pas de doublon, et le batch et le flux peuvent écrire en même temps sans conflit.
+
+\section{Qualité : Great Expectations à l'entrée de Silver}\label{sec:ge}
+
+La suite Great Expectations \cite{gx} traduit chaque règle en une expectation native. Les seuils ne sont pas recopiés : ils sont importés du module de nettoyage, et un test vérifie que Great Expectations et la quarantaine signalent les mêmes lignes. Les deux ne peuvent donc pas diverger. Sur Bronze, la suite est informative ; sur Silver, elle est \textbf{bloquante} : 17 expectations, dont l'unicité de l'identifiant, passées avant l'écriture. Une seule ligne invalide fait échouer le job, et le DAG s'arrête.
+
+Cette double vérification a révélé un bug : Great Expectations comparait la date limite de la période en UTC et rejetait à tort 31\,308 trajets du 31/12 après 19~h. Le contrôle porte désormais sur la date de départ, sans fuseau. Le tableau~\ref{tab:rejets} compare les taux de rejet des deux périodes : la qualité reste stable, donc la dérive de 2025 (section~\ref{sec:derive}) n'est pas un problème de qualité des données, mais un changement réel du trafic.
+
+\begin{table}[htbp]
+\centering
+\caption{Taux de rejet par règle}\label{tab:rejets}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Règle} & \textbf{2024 (batch)} & \textbf{2025 (flux)} \\
+\midrule
+Montant négatif & 1,73~\% & 1,66~\% \\
+Durée hors 1--180 min & 1,05~\% & 0,90~\% \\
+Départ après l'arrivée & 0,04~\% & 0,10~\% \\
+Trajet immobile & 0,03~\% & 0,02~\% \\
+Vitesse aberrante & 0,01~\% & 0,01~\% \\
+\midrule
+\textbf{Total} & \textbf{2,86~\%} & \textbf{2,69~\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Gold : réconciliation des deux chemins}\label{sec:gold}
+
+La réconciliation construit \code{gold.trips} selon une \textbf{frontière} fixe : les trajets du batch avant le 01/01/2025, ceux du flux ensuite. Chaque jour n'a qu'une source de vérité, même si un fichier contient quelques trajets du mois suivant. L'écriture est un \code{MERGE} Delta sur la date et l'identifiant ; seules les lignes nouvelles ou modifiées y entrent.
+
+Le test d'idempotence exigé par le cahier des charges a été passé deux fois : une relance sans changement donne 0 ligne insérée, modifiée ou supprimée et aucune nouvelle version Delta ; après un rejeu complet du flux (111\,981 événements relus), Silver et Gold restent identiques, avec 10\,930\,287 identifiants distincts. Rejouer un lot ne change donc aucun indicateur. Après le rejeu complet de janvier et février, \code{gold.trips} compte \textbf{11\,852\,033 trajets}.
+
+\section{Robustesse du temps réel}\label{sec:robustesse}
+
+La chaîne a été éprouvée sur le rejeu complet de 2025 avec deux incidents provoqués : un arrêt brutal des jobs Bronze et Silver en plein micro-lot, et une mise en veille du PC pendant 7~h~30. Dans les deux cas, les jobs ont repris seuls au lot interrompu grâce à leurs checkpoints. Bilan : 1\,057\,916 trajets insérés dans PostgreSQL, 1\,058\,768 événements dans Kafka (dont 852 renvoyés en double par Debezium au réveil), 1\,058\,768 lignes dans Bronze (chaque offset exactement une fois) et 1\,057\,915 trajets uniques dans Silver et la quarantaine. Debezium garantit une livraison « au moins une fois » : après une interruption, il renvoie des événements déjà publiés. Ces doublons sont absorbés par Silver. L'écart d'une ligne avec PostgreSQL correspond à deux trajets dont les champs identifiants sont identiques, dédoublonnés comme en batch. Enfin, le streaming écrit beaucoup de petits fichiers ; un job de compactage (\code{OPTIMIZE} Delta) ramène Bronze de 275 fichiers à un seul, sans changer une ligne ni gêner les jobs en cours.
+
+\section{Test de bout en bout depuis un clone propre}
+
+La procédure du README a été suivie à la lettre dans un clone vierge du dépôt, avec un lakehouse vide : les chiffres sont identiques à ceux de l'environnement de développement, et le DAG complet a tourné sans erreur. Ce test a révélé deux bugs, corrigés par leurs responsables, et des consignes de mémoire désormais documentées.

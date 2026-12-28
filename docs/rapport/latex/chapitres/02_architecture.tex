@@ -1,0 +1,176 @@
+\chapter{Architecture}\label{ch:architecture}
+
+\section{Vue d'ensemble}
+
+L'architecture de ModelWatch est de type \textbf{Lambda} \cite{marz2015} : deux chemins de traitement, l'un en batch et l'autre en temps réel, alimentent les mêmes tables. Ces tables sont organisées en \textbf{médaillon} sur \textbf{Delta Lake} \cite{armbrust2020} : la couche \emph{Bronze} conserve les données brutes, la couche \emph{Silver} les données nettoyées et contrôlées, la couche \emph{Gold} les données réconciliées et les résultats des modèles. Delta Lake apporte les transactions ACID et l'opération \code{MERGE}, indispensables pour que les deux chemins écrivent dans les mêmes tables sans se gêner. La figure~\ref{fig:architecture} présente l'ensemble ; elle se lit de haut en bas, dans le sens de circulation de la donnée.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize, >={Stealth[length=2.2mm]}, node distance=4mm, y=0.86cm,
+  boite/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=8mm, text width=#1},
+  boite/.default=3.2cm,
+  b/.style={boite, draw=batch, fill=fondbatch},
+  f/.style={boite, draw=flux, fill=fondflux},
+  d/.style={boite, draw=black!60, fill=fonddelta},
+  m/.style={boite, draw=black!60, fill=fondml},
+  o/.style={boite, draw=black!60, fill=fondops},
+  s/.style={boite, draw=black!60, fill=white, sharp corners},
+  fb/.style={->, thick, batch}, ff/.style={->, thick, flux}, fg/.style={->, thick, black!70},
+  pil/.style={->, dashed, black!55},
+  couche/.style={font=\scriptsize\bfseries\color{marine}, rotate=90, anchor=south}
+]
+% ---------- 1. Sources ----------
+\node[s] (p24) at (3.2,0) {Parquet TLC\\oct.--déc. 2024};
+\node[s] (p25) at (9.6,0) {Parquet TLC\\janv.--fév. 2025};
+\node[s, text width=2.4cm] (zcsv) at (13.6,0) {Référentiel\\265 zones};
+% ---------- 2. Ingestion ----------
+\node[b] (ingb) at (3.2,-2.4) {\textbf{Ingestion batch}\\Spark lit les Parquet};
+\node[f, text width=2.6cm] (rej) at (6.6,-1.9) {\textbf{Rejeu}\\15~\%, ×600};
+\node[f, text width=2.6cm] (pg) at (9.8,-1.9) {\textbf{PostgreSQL}\\table source};
+\node[f, text width=2.6cm] (dbz) at (13.4,-1.9) {\textbf{Debezium}\\capture (CDC)};
+\node[f, text width=2.6cm] (kfk) at (13.4,-3.6) {\textbf{Kafka}\\topic des trajets};
+\node[f, text width=2.4cm] (sss) at (10.2,-3.6) {\textbf{Spark Structured Streaming}};
+% ---------- 3. Bronze ----------
+\node[d, text width=4.2cm] (brz) at (7.5,-5.4) {\textbf{bronze.trips}\\données brutes, sans perte, avec lignage};
+% ---------- 4. Silver ----------
+\node[b, text width=5.4cm, fill=white] (net) at (7.5,-7.4) {\textbf{Nettoyage commun} (\code{spark/common})\\10 règles, identifiant salé, dédoublonnage};
+\node[o, text width=3.0cm, fill=green!8] (ge) at (2.4,-7.4) {\textbf{Great Expectations}\\contrôle bloquant en batch};
+\node[d, text width=3.0cm] (slv) at (7.5,-9.2) {\textbf{silver.trips}};
+\node[d, text width=3.0cm] (qua) at (12.6,-9.2) {\textbf{quarantaine}\\lignes rejetées};
+% ---------- 5. Gold ----------
+\node[b, text width=5.4cm, fill=white] (rec) at (7.5,-10.9) {\textbf{Réconciliation}\\\code{MERGE} Delta, frontière 01/01/2025};
+\node[d, text width=3.0cm] (gtr) at (7.5,-12.6) {\textbf{gold.trips}};
+\node[d, text width=3.0cm] (dzn) at (12.6,-12.6) {\textbf{dim.zones}};
+% ---------- 6. Modèles et monitoring ----------
+\node[m, text width=3.0cm] (m1) at (2.4,-12.6) {\textbf{Modèle 1}\\durée (GBT)};
+\node[o, text width=3.0cm] (mlf) at (2.4,-14.5) {\textbf{MLflow}\\suivi et registre};
+\node[m, text width=3.0cm] (sco) at (7.5,-14.5) {\textbf{Scoring}\\batch et en flux};
+\node[d, text width=3.0cm] (gpr) at (7.5,-16.2) {\textbf{gold.predictions}};
+\node[m, text width=3.0cm] (mon) at (7.5,-17.9) {\textbf{Monitoring horaire}\\MAE, biais, PSI, alerte};
+\node[m, text width=3.0cm] (m2) at (2.4,-17.9) {\textbf{Modèle 2}\\risque (régression logistique)};
+\node[d, text width=3.5cm] (gmo) at (7.5,-19.6) {\textbf{gold.monitoring\_hourly}};
+\node[m, text width=3.0cm] (cub) at (12.6,-17.9) {\textbf{Cube Spark SQL}};
+% ---------- 7. Restitution ----------
+\node[o, text width=4.6cm] (pub) at (7.5,-21.4) {\textbf{PostgreSQL \code{serving}}\\agrégats, vues masquées (< 10 trajets)};
+\node[o, text width=2.6cm] (sup) at (3.4,-23.0) {\textbf{Superset}\\décisions};
+\node[o, text width=2.6cm] (gra) at (11.6,-23.0) {\textbf{Grafana}\\temps réel};
+\node[s, text width=3.0cm, rounded corners=6pt] (usr) at (7.5,-23.0) {\textbf{Responsable MLOps}};
+% ---------- Pilotage ----------
+\node[o, text width=2.6cm, dashed] (afl) at (13.4,-15.6) {\textbf{Airflow}\\orchestre toutes les étapes batch};
+% ---------- Flèches ----------
+\draw[fb] (p24) -- (ingb);
+\draw[ff] (p25) -- (rej);
+\draw[ff] (rej) -- (pg);
+\draw[ff] (pg) -- node[above, font=\scriptsize]{WAL} (dbz);
+\draw[ff] (dbz) -- (kfk);
+\draw[ff] (kfk) -- (sss);
+\draw[fb] (ingb) |- (brz);
+\draw[ff] (sss.south) |- (brz.east);
+\draw[fg] (brz) -- (net);
+\draw[fg, <->] (ge) -- (net);
+\draw[fg] (net) -- (slv);
+\draw[fg] (net) -| (qua);
+\draw[fg] (slv) -- (rec);
+\draw[fg] (rec) -- (gtr);
+\draw[fg] (zcsv.east) -- ++(0.35,0) |- (dzn.east);
+\draw[fg] (gtr) -- (m1);
+\draw[fg] (gtr) -- (sco);
+\draw[fg] (m1) -- (mlf);
+\draw[pil] (mlf) -- node[above, font=\scriptsize]{version} (sco);
+\draw[fg] (sco) -- (gpr);
+\draw[fg] (gpr) -- (mon);
+\draw[fg] (mon) -- (gmo);
+\draw[fg] (gmo.west) -| (m2.south);
+\draw[fg] (m2) -- (mlf);
+\draw[fg] (mon) -- (cub);
+\draw[fg] (gmo) -- (pub);
+\draw[fg] (pub) -- (sup);
+\draw[fg] (pub) -- (gra);
+\draw[fg] (sup) -- (usr);
+\draw[fg] (gra) -- (usr);
+\draw[pil] (afl) -- (cub);
+\draw[pil] ([xshift=-2mm]afl.north east) |- (rec.east);
+% ---------- Couches ----------
+\foreach \y/\nom in {0/Sources, -2.7/Ingestion, -5.4/Bronze, -8.2/Silver, -11.7/Gold, -17.0/Modèles et monitoring, -22.2/Restitution}
+  \node[couche] at (-0.15,\y) {\nom};
+\foreach \y in {-1.0, -4.5, -6.3, -10.0, -13.5, -20.6}
+  \draw[black!25] (0.1,\y) -- (15.6,\y);
+% ---------- Légende ----------
+\node[anchor=north west, font=\scriptsize, align=left] at (0.3,-24.0) {%
+  \tikz\draw[fb] (0,0)--(0.6,0); chemin batch (2024) \quad
+  \tikz\draw[ff] (0,0)--(0.6,0); chemin temps réel (2025) \quad
+  \tikz\draw[fg] (0,0)--(0.6,0); traitements communs \quad
+  \tikz\draw[pil] (0,0)--(0.6,0); pilotage \quad
+  \tikz\node[d, text width=3mm, minimum height=2mm]{}; table Delta};
+\end{tikzpicture}
+\caption{Architecture de ModelWatch : une architecture Lambda en médaillon sur Delta Lake}\label{fig:architecture}
+\end{figure}
+
+\section{Description des composants}
+
+\paragraph{Sources} Les trajets de taxis jaunes publiés par la TLC \cite{tlc} et le référentiel des 265 zones de New York. Les fichiers de 2024 servent d'historique ; ceux de 2025 servent à simuler la production.
+
+\paragraph{Ingestion batch} Spark lit les fichiers Parquet de 2024 et les copie tels quels dans Bronze. Ce chemin traite un volume important (11 millions de trajets) en quelques minutes.
+
+\paragraph{Ingestion temps réel} Un programme de rejeu insère les trajets de 2025 un par un dans une table PostgreSQL, comme le ferait le système de réservation de la compagnie. Debezium lit le journal de transactions de PostgreSQL (\emph{Write-Ahead Log}) et publie chaque insertion dans Kafka : c'est la capture des changements de données, ou CDC \cite{debezium}. Spark Structured Streaming \cite{armbrust2018} lit ensuite Kafka en continu et écrit dans Bronze.
+
+\paragraph{Bronze} Une seule table reçoit les deux chemins. Elle garde les données brutes, sans aucune correction, avec leur provenance (fichier ou offset Kafka). Elle permet de tout recalculer si une règle de nettoyage change.
+
+\paragraph{Silver} Un module de nettoyage commun aux deux chemins type les données, applique dix règles de qualité, calcule un identifiant de trajet pseudonymisé et retire les doublons. Les lignes rejetées sont conservées en quarantaine avec la règle en cause. Great Expectations vérifie les mêmes règles de façon indépendante et bloque la chaîne batch en cas d'échec.
+
+\paragraph{Gold} La réconciliation fusionne les deux chemins dans \code{gold.trips} par un \code{MERGE} Delta, avec une frontière fixe au 01/01/2025. Le référentiel des zones devient la dimension \code{dim.zones}.
+
+\paragraph{Modèles et monitoring} Le modèle 1 prédit la durée des trajets ; il est enregistré dans le registre MLflow. Le scoring applique la version en production à chaque trajet et écrit \code{gold.predictions}. Le monitoring compare prédictions et durées réelles, heure par heure et zone par zone, et écrit \code{gold.monitoring\_hourly}. Le modèle 2, entraîné sur cet historique de monitoring, estime le risque que l'erreur dépasse le seuil l'heure suivante. Le cube Spark SQL agrège ces résultats pour l'analyse.
+
+\paragraph{Restitution} Les agrégats de Gold sont publiés dans un schéma PostgreSQL dédié, à travers des vues qui masquent les groupes de moins de 10 trajets. Superset présente les indicateurs de décision, Grafana le suivi en temps réel ; tous deux s'adressent au responsable MLOps.
+
+\paragraph{Pilotage} Airflow orchestre toutes les étapes batch, de l'ingestion à la publication. Les traitements continus (rejeu, Bronze et Silver en flux, scoring en flux) tournent en permanence, hors d'Airflow.
+
+\section{Pourquoi une architecture Lambda}
+
+Les deux chemins répondent à deux besoins différents. Le \textbf{batch} traite un historique volumineux et figé : c'est sur lui qu'on entraîne le modèle et qu'on calcule la référence de la dérive ; il peut être recalculé entièrement, et un contrôle de qualité bloquant y a un sens. Le \textbf{temps réel} traite les trajets au fil de l'eau : le monitoring doit voir l'erreur monter dans l'heure, pas le lendemain.
+
+Le tableau~\ref{tab:kappa} compare Lambda à l'architecture \textbf{Kappa} \cite{kreps2014}, où tout passe par le flux.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparaison des architectures Lambda et Kappa pour ModelWatch}\label{tab:kappa}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Critère} & \textbf{Lambda (retenue)} & \textbf{Kappa} \\
+\midrule
+Retraitement de l'historique & relecture directe des fichiers, en minutes & réinjection de 11 millions de trajets dans Kafka \\
+Entraînement des modèles & naturellement batch & batch de toute façon \\
+Contrôle de qualité & bloquant sur le batch & non bloquant uniquement \\
+Code à maintenir & deux chemins (risque de divergence) & un seul chemin \\
+Charge sur un poste local & supportable & Kafka doit conserver tout l'historique \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Kappa aurait l'avantage d'un seul code, mais elle impose de faire transiter tout l'historique par Kafka, ce qu'un poste de développement ne supporte pas, et l'entraînement resterait un traitement batch. Lambda a donc été retenue, à condition de neutraliser son principal défaut : la duplication du code.
+
+\section{Limites de Lambda et réponses apportées}
+
+La critique classique de Lambda porte sur trois points \cite{kreps2014}. Le tableau~\ref{tab:lambda} montre la réponse apportée à chacun.
+
+\begin{table}[htbp]
+\centering
+\caption{Limites de Lambda et réponses de ModelWatch}\label{tab:lambda}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Limite} & \textbf{Réponse} \\
+\midrule
+Logique dupliquée entre deux codes qui finissent par diverger & un module unique \code{spark/common} (nettoyage, durée, identifiant, règles) appelé par les deux chemins (section~\ref{sec:silver}) \\
+Réconciliation : un trajet peut arriver deux fois & identifiant stable, frontière au 01/01/2025 et \code{MERGE} Delta idempotent (section~\ref{sec:gold}) \\
+Exploitation de deux chaînes & jobs continus qui reprennent seuls par leurs checkpoints (section~\ref{sec:robustesse}) ; chaîne batch dans un seul DAG Airflow (chapitre~\ref{ch:orchestration}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Une limite demeure : le contrôle de qualité est bloquant en batch, mais il ne peut pas arrêter un flux ; en temps réel, il écarte les lignes en quarantaine et se vérifie après coup.
+
+\section{Un contrat entre les blocs}\label{sec:contrat}
+
+Le choix d'organisation est aussi un choix d'architecture. Les schémas des six tables partagées (\code{silver.trips}, \code{gold.trips}, \code{dim.zones}, \code{gold.predictions}, \code{gold.monitoring\_hourly}, \code{gold.model\_versions}) sont écrits une seule fois, en code. Tout job qui lit ou écrit l'une d'elles vérifie son schéma et échoue avec un message clair si une colonne manque, change de type ou contient des valeurs nulles interdites. Chaque étape batch a de plus un point d'entrée standard : un script idempotent qui sort avec un code d'erreur en cas d'échec. Le DAG Airflow a ainsi pu être écrit avant les jobs des autres blocs, et les schémas validés le premier jour n'ont pas changé ensuite.

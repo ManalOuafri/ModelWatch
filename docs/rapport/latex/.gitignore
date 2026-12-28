@@ -1,0 +1,13 @@
+# Fichiers intermédiaires de compilation LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# PDF de compilation : la version finale est copiée dans docs/rapport/Rapport_ModelWatch.pdf
+*.pdf

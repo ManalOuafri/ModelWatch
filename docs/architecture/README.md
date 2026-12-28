@@ -2,7 +2,7 @@
 
 ![Architecture ModelWatch](architecture.png)
 
-Fichiers : `architecture.dot` (source Graphviz), `architecture.png` (image), `architecture.svg` (vectoriel, pour zoomer et pour le rapport).
+Fichiers : `architecture.dot` (source Graphviz), `architecture.png` (image), `architecture.svg` (vectoriel, pour zoomer).
 
 ## Lecture du schéma
 

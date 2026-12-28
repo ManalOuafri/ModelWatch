@@ -1,0 +1,63 @@
+\chapter{Problématique et contexte métier}\label{ch:contexte}
+
+\section{Un modèle qui se dégrade sans bruit}
+
+Une compagnie de taxis new-yorkaise affiche à ses clients, au moment de la prise en charge, une estimation de la durée du trajet. Cette estimation vient d'un modèle entraîné sur l'historique des courses. Un changement de réglementation, de trafic ou de comportement suffit à le rendre faux, et rien ne le signale.
+
+Le cas étudié est réel : le péage de congestion de Manhattan, en vigueur depuis le 05/01/2025, a modifié le trafic au sud de la 60\textsuperscript{e} rue \cite{mta}. Un modèle entraîné sur l'automne 2024 n'en sait rien. \emph{ModelWatch} compare chaque prédiction à la durée réelle dès que le trajet se termine, mesure l'erreur et la dérive heure par heure et zone par zone, anticipe la dégradation avec un second modèle, et alerte le responsable MLOps avant que l'erreur ne dépasse un seuil métier.
+
+\section{Utilisateur et décisions}
+
+L'utilisateur est le \textbf{responsable MLOps} de la compagnie. La plateforme ne décide pas à sa place : elle lui fournit, pour chaque décision, l'indicateur qui la fonde (tableau~\ref{tab:kpi}). Le seuil métier vaut 1,3 fois l'erreur absolue moyenne (MAE) de test de la version en production (section~\ref{sec:monitoring}).
+
+\begin{table}[htbp]
+\centering
+\caption{Indicateurs et décisions associées}\label{tab:kpi}
+\begin{tabularx}{\textwidth}{XX}
+\toprule
+\textbf{Indicateur (KPI)} & \textbf{Décision du responsable MLOps} \\
+\midrule
+MAE et RMSE par version, zone et heure & promouvoir une nouvelle version \\
+Dérive des données (PSI) & examiner un changement de trafic \\
+Risque de dégradation (modèle 2) & planifier un réentraînement \\
+Erreur au-delà du seuil métier (alerte) & suspendre le modèle \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Données}
+
+Les données sont publiques et proviennent de la Taxi \& Limousine Commission de New York \cite{tlc} (tableau~\ref{tab:donnees}). Elles sont téléchargées par un script et ne sont pas versionnées. Les trajets de 2025 ne sont pas lus comme des fichiers : ils sont réinsérés un par un dans une base PostgreSQL, comme le ferait le système de réservation de la compagnie, puis captés en continu (section~\ref{sec:cdc}). La frontière du 01/01/2025 place la dérive du 05/01 dans la partie temps réel.
+
+\begin{table}[htbp]
+\centering
+\caption{Sources de données}\label{tab:donnees}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X r >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Source} & \textbf{Volume} & \textbf{Rôle} \\
+\midrule
+Yellow Taxi, oct.--déc. 2024 (Parquet) & 11\,148\,511 & chemin batch : historique, entraînement, référence de la dérive \\
+Yellow Taxi, janv.--fév. 2025 (rejoués) & 1\,057\,916 & chemin temps réel (15~\% des trajets) \\
+Référentiel des zones TLC & 265 & dimension géographique \\
+Prédictions & 1 / trajet & base du monitoring \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Objectifs et organisation de l'équipe}
+
+L'équipe s'est organisée en trois blocs indépendants, chacun sous la responsabilité d'une seule personne, de bout en bout (tableau~\ref{tab:equipe}). Les blocs ne communiquent que par des tables dont le schéma est fixé dès le premier jour (section~\ref{sec:contrat}) : chacune a pu avancer sur des données au format convenu avant que les vraies tables existent, puis brancher le réel à des rendez-vous d'intégration datés.
+
+\begin{table}[htbp]
+\centering
+\caption{Répartition du travail}\label{tab:equipe}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X c}
+\toprule
+\textbf{Bloc et responsable} & \textbf{Contenu} & \textbf{Chapitres} \\
+\midrule
+Données -- Manal OUAFRI & infrastructure socle, ingestion batch et CDC, Bronze, Silver, Great Expectations, réconciliation Gold & 1--4, 9 \\
+ML et monitoring -- Hajar BENHIMA & features, modèles 1 et 2, scoring, monitoring, MLflow, cube & 5--6 \\
+Plateforme -- Salma CHAIR & Airflow, publication, Superset, Grafana, sécurité, catalogue, RGPD & 7--8 \\
+\bottomrule
+\end{tabularx}
+\end{table}
