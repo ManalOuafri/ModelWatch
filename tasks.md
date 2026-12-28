@@ -282,7 +282,7 @@ Quand tu commences ou finis une tâche :
 | T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ✅ |
 | T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
 | T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ✅ |
-| T4.7 | Fiche de contribution individuelle (à partir du Journal) | M | 13/12 | 13/12 | Journal | 🔄 |
+| T4.7 | Fiche de contribution individuelle (à partir du Journal) | M | 13/12 | 13/12 | Journal | ✅ |
 
 ---
 
@@ -524,9 +524,10 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** contient prérequis, lancement, données, démo, structure du repo.
 - **Trace :** 28/12 · Manal · `manal/T4.6-readme` · README réorganisé pour un lecteur extérieur : présentation, module, encadrante et équipe ; tableau des livrables (rapport, présentation, vidéo, schéma, captures, fiche de contribution) ; architecture (schéma + versions D-01) ; structure du dépôt à jour ; prérequis à part ; lancement en 6 étapes conservé ; nouvelle section **Démo** (CDC et Kafka en direct, alerte Grafana sur le biais, recommandation Superset, promotion de la v2 par `ml/model_versions.py --promote`) ; nom du tableau de bord Grafana mis à jour ; numéros de tâche retirés des titres.
 
-#### T4.7 — Fiche de contribution — M — 🔄
+#### T4.7 — Fiche de contribution — M — ✅
 - **Quoi :** tirée du Journal (§11) et de `git shortlog -sn`, validée par les trois membres.
 - **Trace :** 28/12 · Manal · `manal/T4.6-readme` · **`docs/contributions.md`** : pour chaque membre, bloc, tableau des travaux par domaine avec les ID de tâche, chapitres du rapport et diapos ; travail commun ; commits (`git shortlog -sn --all` : H 44, M 42, S 15) ; tableau de validation. Reste : **validation par H et S** (date dans le tableau).
+28/12 · Manal · `manal/T4.7-contribution` · ✅ · fiche validée par les trois membres (M, H et S, 27/12/2026), fusionnée dans `main` (e7b1bc2).
 
 ---
 
@@ -548,7 +549,7 @@ Quand tu commences ou finis une tâche :
 | Repo Git : README, docker-compose, données ou script | T0.3, T4.6 | ✅ |
 | Rapport 15–20 p. | T4.2, T4.3, T4.4 | ✅ |
 | Soutenance 10–15 diapos + démo live | T4.5, T3.3 | ⬜ |
-| Fiche de contribution individuelle | T4.7 | ⬜ |
+| Fiche de contribution individuelle | T4.7 | ✅ |
 
 ---
 
@@ -728,3 +729,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-28 · Manal · T4.6 · ✅ · manal/T4.6-readme · README final : livrables, architecture, prérequis, lancement, démo, structure du dépôt
 - 2026-12-28 · Manal · T4.7 · 🔄 · manal/T4.6-readme · `docs/contributions.md` rédigée ; **H et S : relire votre partie et dater la validation**
 - 2026-12-28 · Manal · §7 · — · manal/T4.6-readme · exigences cochées : DAG + MLflow, Superset, Grafana, catalogue/sécurité/RGPD, Docker Compose, repo Git, rapport
+- 2026-12-28 · Manal · T4.7 · ✅ · manal/T4.7-contribution · `docs/contributions.md` validée par M, H et S (27/12) ; exigence « fiche de contribution » cochée au §7
