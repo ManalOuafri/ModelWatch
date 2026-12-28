@@ -280,7 +280,7 @@ Quand tu commences ou finis une tâche :
 | T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ✅ |
 | T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | ✅ |
 | T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ✅ |
-| T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
+| T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ✅ |
 | T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ✅ |
 | T4.7 | Fiche de contribution individuelle (à partir du Journal) | M | 13/12 | 13/12 | Journal | ✅ |
 
@@ -516,9 +516,9 @@ Quand tu commences ou finis une tâche :
 - **Fini quand :** sections remises à M avant R5.
 - **Trace :** 2026-12-13 · Salma · ✅ · commit 559182a · `docs/rapport/sections_6_7.md` (orchestration et restitution ; gouvernance, sécurité, RGPD), 3 captures à insérer (DAG, Superset, Grafana).
 
-#### T4.5 — Slides — H — ⬜
+#### T4.5 — Slides — H — ✅
 - **Quoi :** chacune prépare les diapos de son bloc avant R5 ; H assemble (10–15 diapos au total).
-- **Trace :**
+- **Trace :** 27/12 · Hajar · commit 30199e3 · **`docs/soutenance/ModelWatch_V8_La_Course_video2.pdf`** (11 diapos : M 2–4, H 5–7, S 8–10, ouverture et conclusion communes) + **`docs/soutenance/ModelWatch_demo.mp4`** (enregistrement réel de la chaîne, 2 min 14, de l'ingestion CDC aux tableaux de bord). Statut passé à ✅ le 28/12 par Manal à la demande de l'équipe.
 
 #### T4.6 — README — M — ✅
 - **Fini quand :** contient prérequis, lancement, données, démo, structure du repo.
@@ -548,7 +548,7 @@ Quand tu commences ou finis une tâche :
 | Docker Compose local | T0.5, T0.7, T3.1 | ✅ |
 | Repo Git : README, docker-compose, données ou script | T0.3, T4.6 | ✅ |
 | Rapport 15–20 p. | T4.2, T4.3, T4.4 | ✅ |
-| Soutenance 10–15 diapos + démo live | T4.5, T3.3 | ⬜ |
+| Soutenance 10–15 diapos + démo live | T4.5, T3.3 | ✅ |
 | Fiche de contribution individuelle | T4.7 | ✅ |
 
 ---
@@ -730,3 +730,4 @@ Quand tu commences ou finis une tâche :
 - 2026-12-28 · Manal · T4.7 · 🔄 · manal/T4.6-readme · `docs/contributions.md` rédigée ; **H et S : relire votre partie et dater la validation**
 - 2026-12-28 · Manal · §7 · — · manal/T4.6-readme · exigences cochées : DAG + MLflow, Superset, Grafana, catalogue/sécurité/RGPD, Docker Compose, repo Git, rapport
 - 2026-12-28 · Manal · T4.7 · ✅ · manal/T4.7-contribution · `docs/contributions.md` validée par M, H et S (27/12) ; exigence « fiche de contribution » cochée au §7
+- 2026-12-28 · Manal (pour Hajar) · T4.5 · ✅ · 30199e3 · présentation (11 diapos) et vidéo de la démo dans `docs/soutenance/` ; exigence « soutenance » cochée au §7 : **toutes les exigences du cahier des charges sont couvertes**
