@@ -276,13 +276,13 @@ Quand tu commences ou finis une tâche :
 | T3.2 | Catalogue complet + lignage + `governance/rgpd.md` | S | 11/12 | 11/12 | son bloc | ✅ |
 | T3.3 | Seuil métier (D-06) + scénario de démo (semaine du 05/01/2025) | H | 11/12 | 12/12 | son bloc | ✅ |
 | **Phase 4 — Livrables (11–13/12)** | | | | | | |
-| T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | 🔄 |
-| T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | 🔄 |
+| T4.1 | Schéma d'architecture | M | 11/12 | 12/12 | — | ✅ |
+| T4.2 | Rapport : sections 1–3 et 8 + assemblage final | M | 11/12 | 13/12 | — | ✅ |
 | T4.3 | Rapport : sections 4–5 | H | 11/12 | 12/12 | — | ✅ |
 | T4.4 | Rapport : sections 6–7 | S | 11/12 | 12/12 | — | ✅ |
 | T4.5 | Slides : chacune ses diapos avant R5, assemblage | H | 12/12 | 13/12 | — | ⬜ |
-| T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ⬜ |
-| T4.7 | Fiche de contribution individuelle (à partir du Journal) | M | 13/12 | 13/12 | Journal | ⬜ |
+| T4.6 | README final (lancement, données, démo) | M | 12/12 | 13/12 | — | ✅ |
+| T4.7 | Fiche de contribution individuelle (à partir du Journal) | M | 13/12 | 13/12 | Journal | 🔄 |
 
 ---
 
@@ -495,15 +495,17 @@ Quand tu commences ou finis une tâche :
 
 ### Phase 4 — Livrables
 
-#### T4.1 — Schéma d'architecture — M — 🔄
+#### T4.1 — Schéma d'architecture — M — ✅
 - **Fini quand :** schéma dans `docs/architecture/` (source + PNG), utilisé dans le rapport et les slides.
 - **Trace :** 13/12 · Manal · `manal/T4.1-architecture` · `docs/architecture/architecture.dot` (Graphviz) + `architecture.png` + `architecture.svg` + `README.md` (lecture du schéma, déploiement, régénération). 7 colonnes (sources → ingestion → Bronze → Silver + GE → Gold → modèles → restitution), chemin batch en bleu, temps réel en orange, pilotage (Airflow, MLflow) en pointillés ; fond des boîtes = compose core / compose ops / table Delta. Fait avant T2.1 pour le rendu demandé par la prof (compose + architecture). **Laissés vides pour S** (à compléter par elle sur le schéma) : base qui porte `serving` et outil de catalogue (D-04). 14/12 · `manal/T4.1-schema-final` · cases remplies avec les réponses de S (Journal du 13/12), vérifiées dans son code : `serving` = base `modelwatch` d'`ops-postgres` (`scripts/publish_serving.py`) ; catalogue = `governance/catalog.yml` + `catalog.html` générés depuis le contrat (`governance/build_catalog.py`) + `rgpd.md` ; README du schéma mis à jour ; PNG et SVG régénérés. Reste : intégration dans le rapport (T4.2) et les slides.
+28/12 · Manal · `manal/T4.6-readme` · ✅ · schéma intégré au rapport (figure 2.1, redessinée en TikZ et décrite composant par composant) et aux slides de H (diapo 5) ; PNG repris en tête du README.
 
-#### T4.2 — Rapport : sections 1–3, 8 + assemblage — M — 🔄
+#### T4.2 — Rapport : sections 1–3, 8 + assemblage — M — ✅
 - **Fini quand :** rapport complet de 15–20 pages, relu, exporté en PDF.
 - **Trace :** 22/12 · Manal · `manal/T4.2-rapport` · **`docs/rapport/sections_1_3_8.md`** (brouillon, ~4 250 mots) : 1. problématique, utilisateur et KPI → décisions, données, organisation en blocs ; 2. architecture (schéma de T4.1, pourquoi Lambda plutôt que Kappa, limites de Lambda et nos réponses, contrat entre blocs, déploiement D-01/D-02/D-07) ; 3. ingestion batch et CDC, Silver (`to_silver`, 10 règles, quarantaine), GE bloquant, réconciliation Gold et idempotence, robustesse du flux, test depuis un clone propre ; 8. limites, perspectives, conclusion. Chiffres tirés des Traces T0.3–T3.1. Reste : relecture, assemblage avec les sections 4–5 et 6–7 (titres et numéros de figures à harmoniser), PDF.
 23/12 · Manal · `manal/T4.2-rapport` · **rapport en LaTeX** (`docs/rapport/latex/`, `pdflatex main.tex` deux fois, MiKTeX) : page de garde EMSI, résumé FR + abstract EN, sommaire, introduction, chapitres 1–8 (sections de H et S converties et resserrées, fond inchangé), conclusion, bibliographie (13 références) ; Times 12, titres bleu marine, figures et tableaux numérotés avec renvois ; **24 pages** au total (limite 25). Schéma d'architecture inclus en PDF vectoriel (`docs/architecture/architecture.pdf`, page à l'italienne). Écarts à faire valider : chap. 6, run vert du DAG (T3.1) à la place de « pas encore tourné d'un seul tenant » (S) ; capture `airflow_publication` retirée (place) ; phrase « célébrités » du cas NYC 2014 retirée (autre source que celle citée). Reste : relecture par H et S, PDF final.
 27/12 · Manal · `manal/T4.2-rapport` · **révision selon les consignes de l'encadrante** : nouveau chapitre « Configuration et déploiement » (versions, services et ports, variables d'environnement sans valeurs, procédure de lancement, paramètres du DAG, durées) ; architecture redessinée en TikZ (figure verticale par couches) avec une description composant par composant et un tableau comparatif Lambda/Kappa ; chapitre ML restructuré (protocole d'évaluation, comparaison baseline/GBT sur 4 configurations, règles d'alerte comparées, modèle 2 comparé à une règle de persistance, interprétation après chaque résultat) ; figures DAG, lignage et dérive hebdomadaire redessinées (TikZ/pgfplots) ; captures recadrées et regroupées ; résumé et abstract sur deux pages ; page de garde ajustée ; mise à jour de la §6.2 de S (run du 21/12 et du 22/12) intégrée ; **25 pages**, compilation sans erreur. Le PDF n'utilise plus `docs/architecture/architecture.pdf`. Reste : relecture par H et S, PDF final. Puis mise en page : flèches des figures détournées des blocs, paragraphes sans retrait, bibliographie sur sa page, pages remplies jusqu'en bas, espace réduit sous les titres ; **26 pages** (dépassement léger accepté par Manal). Puis captures de H (`docs/screens/`, commit 1ae674e) intégrées à la place des anciennes : Superset (situation + recommandation, v1 contre v2) et Grafana (v1 en alerte, v2 stable), sections 7.3 et 7.4 réécrites pour les nouveaux tableaux de bord ; résumé et abstract enrichis ; **27 pages**. Dates d'exécution retirées du texte (seules restent les dates des données) ; captures présentées en fenêtres (coins arrondis, ombre) ; espaces des titres fixes. Rapport renommé : sources `docs/rapport/latex/Rapport_ModelWatch.tex` (`pdflatex Rapport_ModelWatch.tex` deux fois), PDF final **`docs/rapport/Rapport_ModelWatch.pdf`** ; **28 pages**.
+28/12 · Manal · ✅ · fusionné dans `main` (2dd3629) ; dépôt nettoyé (brouillons et images non utilisées supprimés) ; chapitres relus par H et S.
 
 #### T4.3 — Rapport : sections 4–5 — H — ✅
 - **Fini quand :** sections remises à M avant R5.
@@ -518,13 +520,13 @@ Quand tu commences ou finis une tâche :
 - **Quoi :** chacune prépare les diapos de son bloc avant R5 ; H assemble (10–15 diapos au total).
 - **Trace :**
 
-#### T4.6 — README — M — ⬜
+#### T4.6 — README — M — ✅
 - **Fini quand :** contient prérequis, lancement, données, démo, structure du repo.
-- **Trace :**
+- **Trace :** 28/12 · Manal · `manal/T4.6-readme` · README réorganisé pour un lecteur extérieur : présentation, module, encadrante et équipe ; tableau des livrables (rapport, présentation, vidéo, schéma, captures, fiche de contribution) ; architecture (schéma + versions D-01) ; structure du dépôt à jour ; prérequis à part ; lancement en 6 étapes conservé ; nouvelle section **Démo** (CDC et Kafka en direct, alerte Grafana sur le biais, recommandation Superset, promotion de la v2 par `ml/model_versions.py --promote`) ; nom du tableau de bord Grafana mis à jour ; numéros de tâche retirés des titres.
 
-#### T4.7 — Fiche de contribution — M — ⬜
+#### T4.7 — Fiche de contribution — M — 🔄
 - **Quoi :** tirée du Journal (§11) et de `git shortlog -sn`, validée par les trois membres.
-- **Trace :**
+- **Trace :** 28/12 · Manal · `manal/T4.6-readme` · **`docs/contributions.md`** : pour chaque membre, bloc, tableau des travaux par domaine avec les ID de tâche, chapitres du rapport et diapos ; travail commun ; commits (`git shortlog -sn --all` : H 44, M 42, S 15) ; tableau de validation. Reste : **validation par H et S** (date dans le tableau).
 
 ---
 
@@ -537,14 +539,14 @@ Quand tu commences ou finis une tâche :
 | Great Expectations à l'entrée de Silver | T1.5 | ✅ |
 | Cube analytique Spark SQL | T2.7 | ✅ |
 | ≥ 1 modèle Spark MLlib + feature engineering | T0.6, T1.7, T2.3, T2.6 | ✅ |
-| DAG Airflow sur toute la chaîne + MLflow | T1.9, T2.11, T2.3 | ⬜ |
-| Dashboard métier Superset | T2.8 | ⬜ |
-| Monitoring temps réel Grafana | T2.9 | ⬜ |
-| Catalogue, sécurité, RGPD | T1.11, T2.10, T3.2 | ⬜ |
+| DAG Airflow sur toute la chaîne + MLflow | T1.9, T2.11, T2.3 | ✅ |
+| Dashboard métier Superset | T2.8 | ✅ |
+| Monitoring temps réel Grafana | T2.9 | ✅ |
+| Catalogue, sécurité, RGPD | T1.11, T2.10, T3.2 | ✅ |
 | Lambda : deux chemins + réconciliation dans Gold | T1.4, T1.6, T2.1 | ✅ |
-| Docker Compose local | T0.5, T0.7, T3.1 | ⬜ |
-| Repo Git : README, docker-compose, données ou script | T0.3, T4.6 | ⬜ |
-| Rapport 15–20 p. | T4.2, T4.3, T4.4 | ⬜ |
+| Docker Compose local | T0.5, T0.7, T3.1 | ✅ |
+| Repo Git : README, docker-compose, données ou script | T0.3, T4.6 | ✅ |
+| Rapport 15–20 p. | T4.2, T4.3, T4.4 | ✅ |
 | Soutenance 10–15 diapos + démo live | T4.5, T3.3 | ⬜ |
 | Fiche de contribution individuelle | T4.7 | ⬜ |
 
@@ -721,3 +723,8 @@ Quand tu commences ou finis une tâche :
 - 2026-12-27 · Manal · T4.2 · 🔄 · manal/T4.2-rapport · dates d'exécution retirées du texte ; captures en cadre MacBook ; 27 pages
 - 2026-12-27 · Manal · T4.2 · 🔄 · manal/T4.2-rapport · rapport renommé `docs/rapport/Rapport_ModelWatch.pdf` (sources `latex/Rapport_ModelWatch.tex`) ; captures en fenêtres arrondies ; espaces des titres fixes ; 28 pages
 - 2026-12-28 · Manal · T4.2 · 🔄 · manal/T4.2-rapport · dépôt nettoyé avant envoi au prof : brouillons `docs/rapport/sections_*.md` et images non utilisées par le rapport supprimés (dont celles de H et S), `architecture.pdf` retiré ; **H et S informées**
+- 2026-12-28 · Manal · T4.1 · ✅ · manal/T4.6-readme · schéma intégré au rapport (fig. 2.1) et aux slides (diapo 5)
+- 2026-12-28 · Manal · T4.2 · ✅ · 2dd3629 · rapport fusionné dans `main` (`docs/rapport/Rapport_ModelWatch.pdf`), relu par H et S
+- 2026-12-28 · Manal · T4.6 · ✅ · manal/T4.6-readme · README final : livrables, architecture, prérequis, lancement, démo, structure du dépôt
+- 2026-12-28 · Manal · T4.7 · 🔄 · manal/T4.6-readme · `docs/contributions.md` rédigée ; **H et S : relire votre partie et dater la validation**
+- 2026-12-28 · Manal · §7 · — · manal/T4.6-readme · exigences cochées : DAG + MLflow, Superset, Grafana, catalogue/sécurité/RGPD, Docker Compose, repo Git, rapport
