@@ -61,25 +61,8 @@ Le test d'idempotence exigé par le cahier des charges a été passé deux fois 
 
 \section{Robustesse du temps réel}\label{sec:robustesse}
 
-La chaîne a été éprouvée sur le rejeu complet de 2025 avec deux incidents provoqués : un arrêt brutal des jobs Bronze et Silver en plein micro-lot, et une mise en veille du PC pendant 7~h~30. Dans les deux cas, les jobs ont repris seuls au lot interrompu grâce à leurs checkpoints (tableau~\ref{tab:robustesse}).
-
-\begin{table}[htbp]
-\centering
-\caption{Bilan du rejeu complet avec incidents}\label{tab:robustesse}
-\begin{tabularx}{\textwidth}{l r >{\raggedright\arraybackslash}X}
-\toprule
-\textbf{Étape} & \textbf{Nombre} & \textbf{Commentaire} \\
-\midrule
-PostgreSQL & 1\,057\,916 & trajets insérés \\
-Topic Kafka & 1\,058\,768 & dont 852 renvoyés en double par Debezium au réveil \\
-Bronze (flux) & 1\,058\,768 & chaque offset exactement une fois \\
-Silver + quarantaine & 1\,057\,915 & identifiants uniques \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-Debezium garantit une livraison « au moins une fois » : après une interruption, il renvoie des événements déjà publiés. Ces doublons sont absorbés par Silver. L'écart d'une ligne avec PostgreSQL correspond à deux trajets dont les champs identifiants sont identiques, dédoublonnés comme en batch. Enfin, le streaming écrit beaucoup de petits fichiers ; un job de compactage (\code{OPTIMIZE} Delta) ramène Bronze de 275 fichiers à un seul, sans changer une ligne ni gêner les jobs en cours.
+La chaîne a été éprouvée sur le rejeu complet de 2025 avec deux incidents provoqués : un arrêt brutal des jobs Bronze et Silver en plein micro-lot, et une mise en veille du PC pendant 7~h~30. Dans les deux cas, les jobs ont repris seuls au lot interrompu grâce à leurs checkpoints. Bilan : 1\,057\,916 trajets insérés dans PostgreSQL, 1\,058\,768 événements dans Kafka (dont 852 renvoyés en double par Debezium au réveil), 1\,058\,768 lignes dans Bronze (chaque offset exactement une fois) et 1\,057\,915 trajets uniques dans Silver et la quarantaine. Debezium garantit une livraison « au moins une fois » : après une interruption, il renvoie des événements déjà publiés. Ces doublons sont absorbés par Silver. L'écart d'une ligne avec PostgreSQL correspond à deux trajets dont les champs identifiants sont identiques, dédoublonnés comme en batch. Enfin, le streaming écrit beaucoup de petits fichiers ; un job de compactage (\code{OPTIMIZE} Delta) ramène Bronze de 275 fichiers à un seul, sans changer une ligne ni gêner les jobs en cours.
 
 \section{Test de bout en bout depuis un clone propre}
 
-Pour vérifier qu'un nouvel utilisateur peut tout lancer avec la seule documentation, la procédure du README a été suivie à la lettre dans un clone vierge du dépôt, avec un lakehouse vide. Les chiffres sont identiques à ceux de l'environnement de développement, et le DAG complet a tourné sans erreur, de Bronze à la publication des tableaux de bord. Ce test a révélé deux bugs, corrigés par leurs responsables, et a conduit à documenter ce qu'un développeur expérimenté sait sans l'écrire : mémoire à laisser libre, services à arrêter pendant les gros traitements, antivirus qui bloque l'installation des paquets.
+La procédure du README a été suivie à la lettre dans un clone vierge du dépôt, avec un lakehouse vide : les chiffres sont identiques à ceux de l'environnement de développement, et le DAG complet a tourné sans erreur. Ce test a révélé deux bugs, corrigés par leurs responsables, et des consignes de mémoire désormais documentées.

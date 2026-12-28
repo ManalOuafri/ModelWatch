@@ -8,21 +8,7 @@ Les tables \code{gold.predictions} (une ligne par trajet noté) et \code{gold.mo
 
 \paragraph{Fait} La table de faits est au grain \emph{heure × zone de départ × version du modèle}. Elle stocke des \textbf{sommes additives} tirées des prédictions (nombre de trajets, somme des erreurs absolues, des erreurs au carré, des erreurs signées, des durées prédites et réelles) et les indicateurs du monitoring (PSI, alerte, score de risque). Stocker des sommes plutôt que des moyennes permet de recalculer exactement la MAE, la RMSE et le biais à n'importe quel niveau d'agrégation : une moyenne de moyennes serait fausse dès que les volumes diffèrent.
 
-\paragraph{Dimensions} Le tableau~\ref{tab:dimensions} présente les trois dimensions et leurs hiérarchies.
-
-\begin{table}[htbp]
-\centering
-\caption{Dimensions du cube}\label{tab:dimensions}
-\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
-\toprule
-\textbf{Dimension} & \textbf{Hiérarchie} \\
-\midrule
-Modèle & nom du modèle \fleche{} version \\
-Zone & arrondissement \fleche{} zone TLC (265 zones) \\
-Période & mois \fleche{} semaine \fleche{} jour ; heure de la journée ; type de jour (semaine ou week-end) \\
-\bottomrule
-\end{tabularx}
-\end{table}
+\paragraph{Dimensions} Trois dimensions hiérarchisées : le \emph{modèle} (nom \fleche{} version), la \emph{zone} (arrondissement \fleche{} zone TLC) et la \emph{période} (mois \fleche{} semaine \fleche{} jour, complétée par l'heure de la journée et le type de jour, semaine ou week-end).
 
 \paragraph{Mesures} Nombre de trajets, MAE, RMSE, biais (prédit moins réel : positif quand le modèle surestime la durée), durées moyennes, PSI, heures et taux d'alerte, risque moyen. Le biais a été ajouté au cube parce qu'il s'est révélé être le meilleur signal de la dérive (section~\ref{sec:derive}).
 
@@ -38,8 +24,56 @@ Le flux 2025 ne contient que 15~\% des trajets : on compare des MAE et des biais
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.9\textwidth]{derive_hebdo.png}
-\caption{MAE, biais et PSI de \code{duration\_gbt-v1} par semaine (niveau version × semaine du cube)}\label{fig:derive}
+\pgfplotstableread{
+i  mae  bias  psi
+1  4.76 -1.53 0.175
+2  5.00 -2.07 0.190
+3  4.45 -0.87 0.151
+4  4.85  0.53 0.234
+5  4.67  0.81 0.283
+6  4.44  2.71 0.548
+7  4.35  2.55 0.533
+8  4.30  2.41 0.461
+9  4.15  2.12 0.439
+10 4.21  1.87 0.465
+11 4.11  1.86 0.440
+12 4.29  2.49 0.475
+13 4.31  2.19 0.445
+}\vun
+\pgfplotstableread{
+i  mae  bias  psi
+11 3.44 -0.55 0.353
+12 3.33 -0.05 0.352
+13 3.53 -0.30 0.362
+}\vdeux
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=1 by 3, vertical sep=6mm, xticklabels at=edge bottom},
+  width=\textwidth, height=4.1cm, xmin=0.5, xmax=13.5,
+  xtick={1,...,13},
+  xticklabels={02/12,09/12,16/12,23/12,30/12,06/01,13/01,20/01,27/01,03/02,10/02,17/02,24/02},
+  xticklabel style={font=\scriptsize, rotate=45, anchor=north east},
+  yticklabel style={font=\scriptsize, /pgf/number format/use comma},
+  ylabel style={font=\small}, grid=major, grid style={black!10},
+  legend style={font=\scriptsize, at={(0.01,0.97)}, anchor=north west, draw=none, fill=white, fill opacity=0.8, text opacity=1},
+  every axis plot/.append style={thick, mark size=1.6pt},
+  execute at end axis={\draw[dashed, red!70] (axis cs:5.5,\pgfkeysvalueof{/pgfplots/ymin}) -- (axis cs:5.5,\pgfkeysvalueof{/pgfplots/ymax});}
+]
+\nextgroupplot[ylabel={MAE (min)}, ymin=3, ymax=5.4, legend columns=2, legend style={at={(0.56,0.04)}, anchor=south}]
+  \addplot[batch, mark=*] table[x=i, y=mae]{\vun}; \addlegendentry{version 1}
+  \addplot[flux, mark=square*] table[x=i, y=mae]{\vdeux}; \addlegendentry{version 2}
+  \node[font=\scriptsize, red!70, anchor=north west] at (axis cs:5.55,5.35) {péage (05/01)};
+\nextgroupplot[ylabel={Biais (min)}, ymin=-2.6, ymax=3.2]
+  \addplot[batch, mark=*] table[x=i, y=bias]{\vun};
+  \addplot[flux, mark=square*] table[x=i, y=bias]{\vdeux};
+  \draw[black!50] (axis cs:0.5,0) -- (axis cs:13.5,0);
+\nextgroupplot[ylabel={PSI}, ymin=0, ymax=0.62, xlabel={Semaine commençant le}]
+  \addplot[batch, mark=*] table[x=i, y=psi]{\vun};
+  \addplot[flux, mark=square*] table[x=i, y=psi]{\vdeux};
+  \draw[black!50, densely dotted] (axis cs:0.5,0.25) -- (axis cs:13.5,0.25) node[pos=0.02, above right, font=\scriptsize]{dérive forte (0,25)};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Qualité du modèle de durée par semaine, de décembre 2024 à février 2025 (cube, niveau version × semaine). Le biais est la moyenne de « prédit moins réel »}\label{fig:derive}
 \end{figure}
 
 \paragraph{Biais par arrondissement} Le tableau~\ref{tab:arrondissements} compare les semaines avant et après le péage. Le basculement est général et le plus fort pour les départs du Queens (7,3~min d'écart). Sur février, la version 2 du modèle ramène le biais à $-0{,}30$~min à Manhattan et $-0{,}62$ dans le Queens. Hypothèse non vérifiée : une part importante de ces trajets part des aéroports vers Manhattan et traverse la zone à péage.

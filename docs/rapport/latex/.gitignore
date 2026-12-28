@@ -8,3 +8,6 @@
 *.fls
 *.fdb_latexmk
 *.synctex.gz
+
+# PDF de compilation : la version finale est copiée dans docs/rapport/Rapport_ModelWatch.pdf
+*.pdf

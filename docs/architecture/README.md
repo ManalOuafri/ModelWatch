@@ -2,7 +2,7 @@
 
 ![Architecture ModelWatch](architecture.png)
 
-Fichiers : `architecture.dot` (source Graphviz), `architecture.png` (image), `architecture.svg` (vectoriel, pour zoomer), `architecture.pdf` (vectoriel, inclus dans le rapport LaTeX).
+Fichiers : `architecture.dot` (source Graphviz), `architecture.png` (image), `architecture.svg` (vectoriel, pour zoomer).
 
 ## Lecture du schéma
 
@@ -38,5 +38,4 @@ Depuis la racine du repo, avec Graphviz installé :
 ```bash
 dot -Tpng -Gdpi=110 docs/architecture/architecture.dot -o docs/architecture/architecture.png
 dot -Tsvg docs/architecture/architecture.dot -o docs/architecture/architecture.svg
-dot -Tpdf docs/architecture/architecture.dot -o docs/architecture/architecture.pdf   # version vectorielle utilisée par le rapport LaTeX
 ```

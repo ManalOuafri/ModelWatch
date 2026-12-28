@@ -12,7 +12,7 @@
 \frenchsetup{CustomiseFigTabCaptions=false}
 
 % ---------- Mise en page ----------
-\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm,headheight=15pt]{geometry}
+\usepackage[a4paper,top=2.3cm,bottom=2.3cm,left=2.3cm,right=2.3cm,headheight=15pt]{geometry}
 \usepackage{xcolor}
 \definecolor{marine}{HTML}{1F2A44}
 \usepackage{graphicx}
@@ -20,23 +20,55 @@
 \usepackage{booktabs,tabularx,array}
 \usepackage[font=small,labelfont={bf,color=marine}]{caption}
 \usepackage{enumitem}
-\setlist{itemsep=2pt,topsep=4pt}
+\setlist{itemsep=1pt,topsep=3pt}
+\usepackage{etoolbox}
+\AtBeginEnvironment{tabular}{\small}
+\AtBeginEnvironment{tabularx}{\small}
+\AtBeginEnvironment{thebibliography}{\footnotesize\setlength{\itemsep}{0pt}}
+\setlength{\textfloatsep}{12pt plus 10pt minus 2pt}
+\setlength{\intextsep}{12pt}
+\setlength{\floatsep}{12pt plus 10pt minus 2pt}
 \usepackage{float}
 \usepackage{tikz}
-\usepackage{titlesec}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+% Couleurs des schémas
+\definecolor{batch}{HTML}{1F5FA8}
+\definecolor{flux}{HTML}{D9730D}
+\definecolor{fondbatch}{HTML}{E8F0FB}
+\definecolor{fondflux}{HTML}{FDEFE2}
+\definecolor{fonddelta}{HTML}{FFF6D5}
+\definecolor{fondops}{HTML}{EEEEEE}
+\definecolor{fondml}{HTML}{F1EDF9}
+\usepackage[nobottomtitles*]{titlesec}
+\renewcommand{\bottomtitlespace}{0.12\textheight} % un titre trop près du bas de page passe à la page suivante
 \usepackage{fancyhdr}
 \usepackage[hidelinks]{hyperref}
 \emergencystretch=3em
+% Paragraphes sans retrait, séparés par un petit espace
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt plus 1pt}
+\flushbottom % pages remplies : seuls l'espace entre paragraphes (1 pt max) et l'espace autour des figures s'ajustent
+% Placement des figures : les garder avec le texte plutôt que sur des pages isolées
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
 
 % ---------- Titres en bleu marine ----------
 \titleclass{\chapter}{straight}   % les chapitres s'enchaînent sans saut de page
 \titleformat{\chapter}[hang]{\color{marine}\bfseries\LARGE}{\thechapter.}{0.6em}{}
 \titleformat{name=\chapter,numberless}[hang]{\color{marine}\bfseries\LARGE}{}{0pt}{}
-\titlespacing*{\chapter}{0pt}{20pt}{14pt}
+\titlespacing*{\chapter}{0pt}{20pt}{6pt}
 \usepackage{tocloft}
-\setlength{\cftbeforechapskip}{2pt}
+\setlength{\cftbeforechapskip}{0pt}
 \setlength{\cftbeforetoctitleskip}{0pt}
-\setlength{\cftaftertoctitleskip}{12pt}
+\setlength{\cftaftertoctitleskip}{16pt}
+\setlength{\cftbeforesecskip}{0pt}
 \renewcommand{\cftsecfont}{\small}
 \renewcommand{\cftsecpagefont}{\small}
 \usepackage{rotating}
@@ -44,15 +76,15 @@
 \titleformat{\section}{\color{marine}\bfseries\Large}{\thesection}{0.6em}{}
 \titleformat{\subsection}{\color{marine}\bfseries\large}{\thesubsection}{0.6em}{}
 \titleformat{\paragraph}[runin]{\color{marine}\bfseries}{}{0pt}{}[.]
-\titlespacing*{\section}{0pt}{14pt}{6pt}
-\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\titlespacing*{\paragraph}{0pt}{4pt}{0.6em}
+\titlespacing*{\section}{0pt}{14pt}{1pt}
+\titlespacing*{\subsection}{0pt}{10pt}{0pt}
 \setcounter{tocdepth}{1}
 
 % ---------- En-tête et pied de page ----------
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\color{marine}ModelWatch}
-\fancyhead[R]{\small\color{marine}\leftmark}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\chaptermark}[1]{\markboth{#1}{}}
@@ -68,9 +100,9 @@
 \begin{titlepage}
 \thispagestyle{empty}
 \begin{tikzpicture}[remember picture,overlay]
-  \fill[marine] ([yshift=4.2cm]current page.south west) rectangle (current page.south east);
-  \node[text=white] at ([yshift=2.1cm]current page.south)
-    {\large\textsc{Année universitaire 2026 – 2027}};
+  \fill[marine] ([yshift=3.0cm]current page.south west) rectangle (current page.south east);
+  \node[text=white] at ([yshift=1.5cm]current page.south)
+    {\fontsize{16}{20}\selectfont\textls[120]{Année universitaire 2026 – 2027}};
 \end{tikzpicture}
 
 \vspace*{-1.2cm}
@@ -90,21 +122,21 @@ de la durée des trajets de taxi}\\[0.6cm]
 \rule{0.75\textwidth}{0.6pt}
 \end{center}
 
-\vspace{2.2cm}
-\noindent\hspace{0.08\textwidth}%
-\begin{tabular}{@{}!{\color{black}\vrule width 0.8pt}l}
+\vspace{1.2cm}
+\begin{center}
+\hspace*{1.2cm}% décale le bloc d'environ 0,6 cm vers la droite
+\begin{tabular}[t]{@{}!{\color{black}\vrule width 0.8pt}l}
 \small\bfseries Réalisé par :\\[4pt]
 \textbf{BENHIMA} Hajar\\
 \textbf{OUAFRI} Manal\\
 \textbf{CHAIR} Salma
 \end{tabular}%
-\hspace{0.18\textwidth}%
-\begin{tabular}{@{}!{\color{black}\vrule width 0.8pt}l}
+\hspace{0.2\textwidth}%
+\raisebox{-0.6cm}{\begin{tabular}[t]{@{}!{\color{black}\vrule width 0.8pt}l}
 \small\bfseries Encadré par :\\[4pt]
-Pr. \textbf{MDARBI} Fatima Ezzahra\\
-\\
-\\
-\end{tabular}
+Pr. \textbf{MDARBI} Fatima Ezzahra
+\end{tabular}}
+\end{center}
 \end{titlepage}
 
 % ================= Pages liminaires =================
@@ -112,7 +144,7 @@ Pr. \textbf{MDARBI} Fatima Ezzahra\\
 \input{chapitres/00_resume}
 \clearpage
 \begingroup
-\linespread{0.9}\selectfont
+\linespread{0.9}\small\setlength{\parskip}{0pt}
 \tableofcontents
 \thispagestyle{plain}
 \endgroup
@@ -122,6 +154,7 @@ Pr. \textbf{MDARBI} Fatima Ezzahra\\
 \input{chapitres/00_introduction}
 \input{chapitres/01_contexte}
 \input{chapitres/02_architecture}
+\input{chapitres/02b_configuration}
 \input{chapitres/03_donnees}
 \input{chapitres/04_cube}
 \input{chapitres/05_ml}

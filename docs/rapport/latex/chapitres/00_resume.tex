@@ -1,19 +1,43 @@
 \chapter*{Résumé}
 \thispagestyle{plain}
 
-Un modèle de machine learning en production se dégrade dès que les données réelles s'éloignent de ses données d'entraînement, souvent sans que personne ne s'en aperçoive. ModelWatch est une plateforme décisionnelle qui surveille en continu un modèle de prédiction de la durée des trajets de taxi à New York. Elle repose sur une architecture Lambda organisée en médaillon (Bronze, Silver, Gold) sur Delta Lake : l'historique 2024 est traité en batch avec Spark, et les trajets de 2025 sont rejoués dans PostgreSQL, captés par Debezium (CDC), transportés par Kafka et traités par Spark Structured Streaming. Une suite Great Expectations contrôle l'entrée de Silver et les deux chemins sont réconciliés dans Gold par un \code{MERGE} Delta idempotent. Deux modèles Spark MLlib, suivis dans MLflow, prédisent la durée des trajets et le risque de dégradation du premier modèle. La chaîne batch est orchestrée par Airflow, et les indicateurs sont publiés vers Superset et Grafana avec un masquage conforme au RGPD. Appliquée au péage de congestion de Manhattan (janvier 2025), la plateforme montre que l'erreur moyenne du modèle n'augmente pas : c'est le sens de l'erreur qui change. Une alerte fondée sur le biais permet de détecter cette dérive et de déclencher un réentraînement.
+\begingroup
+\linespread{1.3}\selectfont
+\setlength{\parskip}{10pt}
 
-\medskip
-\noindent\textbf{Mots-clés :} MLOps, dérive des données, architecture Lambda, Delta Lake, CDC, Spark, MLflow, Airflow.
+Un modèle de machine learning en production se dégrade dès que les données réelles s'éloignent de ses données d'entraînement, souvent sans que personne ne s'en aperçoive. Ce projet, réalisé dans le cadre du module \emph{Processus décisionnel}, répond à cette question : comment donner au responsable d'un modèle les indicateurs qui lui permettent de décider, à temps, s'il faut garder, réentraîner ou suspendre ce modèle ?
 
-\vspace{1.2cm}
+Nous proposons ModelWatch, une plateforme décisionnelle qui surveille en continu un modèle de prédiction de la durée des trajets de taxi à New York, à partir des données publiques de la Taxi \& Limousine Commission. Le cas étudié est réel : le péage de congestion de Manhattan, en vigueur depuis le 5 janvier 2025, a modifié le trafic après l'entraînement du modèle.
+
+La plateforme repose sur une architecture Lambda organisée en médaillon (Bronze, Silver, Gold) sur Delta Lake. L'historique de fin 2024 (11 millions de trajets) est traité en batch avec Spark. Les trajets de 2025 sont rejoués dans PostgreSQL, captés par Debezium (CDC), transportés par Kafka et traités par Spark Structured Streaming. Un même module de nettoyage sert aux deux chemins ; une suite Great Expectations bloque la chaîne si une règle de qualité échoue, et les deux chemins sont réconciliés dans Gold par un \code{MERGE} Delta idempotent. Airflow orchestre la chaîne batch.
+
+Deux modèles Spark MLlib, suivis dans MLflow, sont entraînés : un modèle de régression (GBT) qui prédit la durée des trajets, et un modèle de classification qui estime le risque que l'erreur du premier dépasse son seuil l'heure suivante. Le monitoring calcule chaque heure l'erreur, le biais et la dérive des données (PSI) par zone. Un cube Spark SQL sert à l'analyse, et les indicateurs sont publiés vers Superset et Grafana avec un masquage conforme au RGPD.
+
+Les résultats montrent que, face au péage, l'erreur moyenne du modèle n'augmente pas : c'est le sens de l'erreur qui change, le modèle passant d'une sous-estimation à une surestimation des durées. Une alerte fondée sur le biais détecte cette dérive, alors qu'une alerte sur l'erreur seule ne la voit pas. Le réentraînement réduit l'erreur de 19~\% et fait tomber les heures en alerte de 80~\% à 3~\%.
+
+\vspace{0.4cm}
+\textbf{Mots-clés :} MLOps, dérive des données, surveillance de modèle, architecture Lambda, Delta Lake, CDC, Spark, MLflow, Airflow, informatique décisionnelle.
+\par\endgroup
+
+\clearpage
 \begingroup
 \selectlanguage{english}
-\noindent{\color{marine}\bfseries\LARGE Abstract}
-\medskip
+\chapter*{Abstract}
+\thispagestyle{plain}
 
-A machine learning model in production degrades as soon as real data drifts away from its training data, often without anyone noticing. ModelWatch is a decision-support platform that continuously monitors a model predicting taxi trip durations in New York City. It relies on a Lambda architecture organised as a medallion (Bronze, Silver, Gold) on Delta Lake: the 2024 history is processed in batch with Spark, while 2025 trips are replayed into PostgreSQL, captured by Debezium (CDC), carried by Kafka and processed by Spark Structured Streaming. A Great Expectations suite checks data entering Silver, and both paths are reconciled in Gold through an idempotent Delta \code{MERGE}. Two Spark MLlib models, tracked in MLflow, predict trip durations and the risk that the first model degrades. Airflow orchestrates the batch pipeline, and indicators are published to Superset and Grafana with GDPR-compliant masking. Applied to the Manhattan congestion pricing (January 2025), the platform shows that the model's average error does not increase: the direction of the error changes instead. A bias-based alert detects this drift and triggers retraining.
+\linespread{1.3}\selectfont
+\setlength{\parskip}{10pt}
 
-\medskip
-\noindent\textbf{Keywords:} MLOps, data drift, Lambda architecture, Delta Lake, CDC, Spark, MLflow, Airflow.
-\endgroup
+A machine learning model in production degrades as soon as real data drifts away from its training data, often without anyone noticing. This project, carried out for the \emph{Decision Support Processes} course, addresses the following question: how can the owner of a model be given the indicators needed to decide, in time, whether to keep, retrain or suspend it?
+
+We propose ModelWatch, a decision-support platform that continuously monitors a model predicting taxi trip durations in New York City, based on public data from the Taxi \& Limousine Commission. The case study is real: the Manhattan congestion pricing, in force since 5 January 2025, changed traffic after the model had been trained.
+
+The platform relies on a Lambda architecture organised as a medallion (Bronze, Silver, Gold) on Delta Lake. The late-2024 history (11 million trips) is processed in batch with Spark. The 2025 trips are replayed into PostgreSQL, captured by Debezium (CDC), carried by Kafka and processed by Spark Structured Streaming. A single cleaning module serves both paths; a Great Expectations suite stops the pipeline when a quality rule fails, and both paths are reconciled in Gold through an idempotent Delta \code{MERGE}. Airflow orchestrates the batch pipeline.
+
+Two Spark MLlib models, tracked in MLflow, are trained: a regression model (GBT) that predicts trip durations, and a classification model that estimates the risk that the error of the first one will exceed its threshold in the next hour. Monitoring computes the error, the bias and data drift (PSI) per zone every hour. A Spark SQL cube supports analysis, and indicators are published to Superset and Grafana with GDPR-compliant masking.
+
+The results show that, under congestion pricing, the model's average error does not increase: the direction of the error changes instead, as the model moves from underestimating to overestimating trip durations. A bias-based alert detects this drift, whereas an alert based on the error alone misses it. Retraining reduces the error by 19\% and brings the share of hours on alert down from 80\% to 3\%.
+
+\vspace{0.4cm}
+\textbf{Keywords:} MLOps, data drift, model monitoring, Lambda architecture, Delta Lake, CDC, Spark, MLflow, Airflow, business intelligence.
+\par\endgroup

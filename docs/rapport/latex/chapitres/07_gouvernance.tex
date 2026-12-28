@@ -6,8 +6,47 @@ Les outils de catalogue comme OpenMetadata ou DataHub demandent plusieurs servic
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{lignage.png}
-\caption{Lignage des données, généré à partir du catalogue}\label{fig:lignage}
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=1.6mm]},
+  n/.style={draw=black!60, fill=fonddelta, rounded corners=2pt, align=center, text width=2.2cm, minimum height=6.5mm, inner sep=2pt},
+  src/.style={n, fill=white, sharp corners},
+  srv/.style={n, fill=fondops},
+  tdb/.style={n, fill=marine!12, draw=marine, text width=2.0cm},
+  fl/.style={->, black!60},
+  titre/.style={font=\scriptsize\bfseries\color{marine}}
+]
+% colonnes : x = 0 / 2.7 / 5.4 / 8.1 / 10.8 / 13.5
+\foreach \x/\t in {0/Sources, 2.7/Bronze et Silver, 5.4/Gold, 8.1/Gold (ML), 10.8/{Schéma \code{serving}}, 13.6/Tableaux de bord}
+  \node[titre] at (\x,0.9) {\t};
+\node[src] (s1) at (0,0)    {Parquet TLC 2024};
+\node[src] (s2) at (0,-1)   {flux 2025 (Kafka)};
+\node[src] (s3) at (0,-2.4) {zones TLC};
+\node[src] (s4) at (0,-4.2) {registre MLflow};
+\node[n] (br) at (2.7,0)    {bronze.trips};
+\node[n] (sv) at (2.7,-1)   {silver.trips};
+\node[n] (qu) at (2.7,-2)   {quarantaine};
+\node[n] (gt) at (5.4,-1)   {gold.trips};
+\node[n] (dz) at (5.4,-2.4) {dim.zones};
+\node[n] (gp) at (8.1,0)    {gold.predictions};
+\node[n] (gm) at (8.1,-1.2) {gold.monitoring\_\\hourly};
+\node[n] (gv) at (8.1,-4.2) {gold.model\_\\versions};
+\node[srv] (t1) at (10.8,0)    {prédictions par minute, activité};
+\node[srv] (t2) at (10.8,-1.2) {monitoring horaire};
+\node[srv] (t3) at (10.8,-2.4) {zones};
+\node[srv] (t4) at (10.8,-4.2) {versions};
+\node[tdb] (gr) at (13.6,-0.6) {Grafana};
+\node[tdb] (su) at (13.6,-2.6) {Superset};
+\draw[fl] (s1)--(br); \draw[fl] (s2.east)--(br.west);
+\draw[fl] (br)--(sv); \draw[fl] (br.south east) to[bend left=25] (qu.north east);
+\draw[fl] (sv)--(gt); \draw[fl] (s3)--(dz);
+\draw[fl] (gt.east) -- (6.75,-1) |- (gp.west); \draw[fl] (gp)--(gm);
+\draw[fl] (s4)--(gv); \draw[black!60] (6.75,-4.2) -- (6.75,-1); \fill[black!60] (6.75,-4.2) circle (0.6mm) (6.75,-1) circle (0.6mm);
+\draw[fl] (gp)--(t1); \draw[fl] (gm)--(t2); \draw[fl] (dz)--(t3); \draw[fl] (gv)--(t4);
+\draw[fl] (t1.east)--(gr); \draw[fl] (t2.east)--(gr); \draw[fl] (t2.east)--(su);
+\draw[fl] (t3.east)--(su); \draw[fl] (t4.east)--(su);
+\node[font=\scriptsize\itshape, align=center, text width=4.6cm] at (12.1,-5.2) {les tableaux de bord ne lisent que des vues masquées (< 10 trajets)};
+\end{tikzpicture}
+\caption{Lignage des données, des sources aux tableaux de bord (d'après le catalogue)}\label{fig:lignage}
 \end{figure}
 
 \section{Sécurité}
