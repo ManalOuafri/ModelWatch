@@ -518,7 +518,7 @@ Quand tu commences ou finis une tâche :
 
 #### T4.5 — Slides — H — ✅
 - **Quoi :** chacune prépare les diapos de son bloc avant R5 ; H assemble (10–15 diapos au total).
-- **Trace :** 27/12 · Hajar · commit 30199e3 · **`docs/soutenance/ModelWatch_presentation.pdf`** (11 diapos : M 2–4, H 5–7, S 8–10, ouverture et conclusion communes) + **`docs/soutenance/ModelWatch_demo.mp4`** (enregistrement réel de la chaîne, 2 min 14, de l'ingestion CDC aux tableaux de bord). Statut passé à ✅ le 28/12 par Manal à la demande de l'équipe.
+- **Trace :** 27/12 · Hajar · commit 30199e3 · **`docs/soutenance/ModelWatch_presentation.pdf`** (11 diapos : M 2–4, H 5–7, S 8–10, ouverture et conclusion communes) + **`docs/soutenance/ModelWatch_demo.mp4`** (enregistrement réel de la chaîne, 2 min 34 avec Airflow, de l'ingestion CDC aux tableaux de bord). Statut passé à ✅ le 28/12 par Manal à la demande de l'équipe.
 
 #### T4.6 — README — M — ✅
 - **Fini quand :** contient prérequis, lancement, données, démo, structure du repo.
